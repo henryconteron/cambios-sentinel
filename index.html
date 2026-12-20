@@ -1,0 +1,239 @@
+<!DOCTYPE html><html lang="es"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compara imágenes Sentinel-2 de dos periodos en una zona que dibujas y marca suelo desnudo nuevo, agua nueva (pozas de minería) y posibles deslizamientos, con el área y su incertidumbre. Datos abiertos de Copernicus, sin registro.">
+  <title>Cambios en el terreno con Sentinel-2</title>
+  <link rel="icon" href="img/icono.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <header class="cabecera">
+    <div class="contenedor cab-fila">
+      <svg class="logo" viewBox="0 0 64 48" aria-hidden="true">
+        <rect x="2" y="6" width="26" height="36" rx="3" class="l-antes"/>
+        <rect x="36" y="6" width="26" height="36" rx="3" class="l-despues"/>
+        <path d="M44 18 q6 4 3 10 q-3 6 6 9" class="l-cambio" fill="none"/>
+        <path d="M28 24 h8" class="l-flecha"/>
+      </svg>
+      <div class="cab-texto">
+        <h1>Cambios en el terreno con Sentinel-2</h1>
+        <p class="sub">Dibujas una zona, eliges un periodo antes y otro después, y la página compara las imágenes Sentinel-2 para marcar suelo desnudo nuevo, agua nueva (pozas de minería aluvial) y posibles deslizamientos, con su área. Lee los datos abiertos de Copernicus directamente desde AWS, sin cuenta ni claves.</p>
+      </div>
+      <details class="menu-informe">
+        <summary>Exportar</summary>
+        <div class="menu">
+          <button id="x-geojson" type="button" disabled>Parches de cambio (GeoJSON)</button>
+          <button id="x-csv" type="button" disabled>Resumen y parámetros (CSV)</button>
+          <button id="x-png" type="button" disabled>Lámina antes, después y cambio (PNG)</button>
+          <button id="x-tif" type="button" disabled>Mapa de cambio (GeoTIFF)</button>
+          <button id="x-zona" type="button" disabled>Zona de estudio (GeoJSON)</button>
+          <button id="x-enlace" type="button">Copiar enlace con la zona y los parámetros</button>
+          <p class="menu-nota">Contiene datos modificados de Copernicus Sentinel.</p>
+        </div>
+      </details>
+    </div>
+    <div class="contenedor"><p class="nota-estado oculta" id="nota-estado" aria-live="polite"></p></div>
+  </header>
+
+  <nav class="pestanas" role="tablist" aria-label="Secciones">
+    <div class="contenedor">
+      <button role="tab" data-panel="herramienta" class="activa" aria-selected="true">Detectar cambios</button>
+      <button role="tab" data-panel="exactitud" aria-selected="false">Validar con una muestra</button>
+      <button role="tab" data-panel="metodologia" aria-selected="false">Metodología</button>
+    </div>
+  </nav>
+
+  <main class="contenedor">
+    <!-- ================= HERRAMIENTA ================= -->
+    <section id="herramienta" class="panel activo" role="tabpanel">
+      <div class="dos-col">
+        <div class="col-datos">
+          <div class="tarjeta">
+            <div class="tit-tarjeta"><h2>1. Zona</h2>
+              <label class="campo">Ejemplo
+                <select id="z-ejemplo">
+                  <option value="">Elegir…</option>
+                  <option value="yutzupino">Minería en Yutzupino, Napo (2021 → 2022)</option>
+                </select></label>
+            </div>
+            <div class="acciones">
+              <button class="boton suave mini" id="z-rect" type="button">Dibujar rectángulo</button>
+              <button class="boton suave mini" id="z-poli" type="button">Dibujar polígono</button>
+              <label class="boton suave mini" for="z-archivo">Abrir GeoJSON o KML</label>
+              <input type="file" id="z-archivo" accept=".geojson,.json,.kml" class="oculto">
+              <button class="boton suave mini" id="z-borrar" type="button">Borrar</button>
+            </div>
+            <p class="nota" id="z-ayuda">Rectángulo: dos clics en esquinas opuestas. Polígono: un clic por vértice y doble clic (o clic en el primero) para cerrar. Hasta 150 km².</p>
+            <p class="nota" id="z-info"></p>
+          </div>
+
+          <div class="tarjeta">
+            <h2>2. Periodos</h2>
+            <div class="rejilla-entradas">
+              <label class="campo">Antes, desde <input type="date" id="a-desde"></label>
+              <label class="campo">hasta <input type="date" id="a-hasta"></label>
+              <label class="campo">Después, desde <input type="date" id="b-desde"></label>
+              <label class="campo">hasta <input type="date" id="b-hasta"></label>
+            </div>
+            <div class="rejilla-entradas">
+              <label class="campo">Nubosidad máxima de la tesela
+                <span class="con-unidad" data-u="%"><input type="number" id="nubes-max" value="80" min="0" max="100" step="5"></span></label>
+              <label class="campo">Pasadas por periodo (máx.)
+                <input type="number" id="max-pasadas" value="6" min="1" max="12" step="1"></label>
+            </div>
+            <p class="nota">En la Amazonía casi ninguna pasada está despejada. Con varias pasadas por periodo la página hace un compuesto de mediana y las nubes de cada fecha se tapan con las otras.</p>
+            <div class="acciones">
+              <button class="boton" id="buscar" type="button" disabled>Buscar escenas</button>
+            </div>
+            <div id="escenas" class="escenas"></div>
+          </div>
+
+          <div class="tarjeta">
+            <details class="desplegable" id="d-parametros">
+              <summary><h2>3. Parámetros</h2></summary>
+              <div class="rejilla-entradas">
+                <label class="campo">Índice
+                  <select id="p-indice"><option value="ndvi">NDVI (Rouse et al., 1974)</option><option value="nbr">NBR (Key y Benson, 2006)</option></select></label>
+                <label class="campo">Umbral de cambio
+                  <select id="p-metodo"><option value="robusto">Robusto: mediana − k·σ (MAD)</option><option value="otsu">Otsu (1979)</option><option value="fijo">Valor fijo</option></select></label>
+                <label class="campo" id="c-k">k
+                  <input type="number" id="p-k" value="3" min="1" max="6" step="0.25"></label>
+                <label class="campo oculto" id="c-fijo">Δ índice máximo
+                  <input type="number" id="p-fijo" value="-0.3" min="-2" max="0" step="0.05"></label>
+                <label class="campo">NDVI antes mínimo (había vegetación)
+                  <input type="number" id="p-vegA" value="0.5" min="0" max="1" step="0.05"></label>
+                <label class="campo">NDVI después máximo
+                  <input type="number" id="p-vegB" value="0.5" min="0" max="1" step="0.05"></label>
+                <label class="campo">NDVI de suelo desnudo (después)
+                  <input type="number" id="p-suelo" value="0.2" min="-1" max="1" step="0.05"></label>
+                <label class="campo">MNDWI de agua
+                  <input type="number" id="p-agua" value="0" min="-1" max="1" step="0.05"></label>
+                <label class="campo">Pendiente para posible deslizamiento
+                  <span class="con-unidad" data-u="°"><input type="number" id="p-pend" value="20" min="0" max="80" step="1"></span></label>
+                <label class="campo">Unidad mínima de mapeo
+                  <span class="con-unidad" data-u="ha"><input type="number" id="p-umc" value="0.3" min="0" max="20" step="0.1"></span></label>
+                <label class="campo">Búfer alrededor de nubes
+                  <span class="con-unidad" data-u="m"><input type="number" id="p-buffer" value="30" min="0" max="200" step="10"></span></label>
+              </div>
+              <div class="checks">
+                <label class="check"><input type="checkbox" id="p-cdi" checked> Rescatar suelo brillante que Sen2Cor marca como nube (CDI, Frantz et al., 2018)</label>
+                <label class="check"><input type="checkbox" id="p-fmask" checked> Detectar núcleos de nube que Sen2Cor deja como vegetación (Fmask, Zhu y Woodcock, 2012)</label>
+                <label class="check"><input type="checkbox" id="p-temporal" checked> Descartar observaciones con bruma: azul 0.03 sobre el mínimo del periodo (Hagolle et al., 2010)</label>
+                <label class="check"><input type="checkbox" id="p-dem" checked> Calcular la pendiente (teselas de AWS Terrain Tiles)</label>
+                <label class="check"><input type="checkbox" id="p-hansen" checked> Comparar con la pérdida de bosque de Hansen et al. (v1.12)</label>
+              </div>
+              <div class="acciones"><button class="boton suave mini" id="p-defecto" type="button">Valores por defecto</button></div>
+            </details>
+          </div>
+
+          <div class="acciones principal">
+            <button class="boton" id="calcular" type="button" disabled>Detectar cambios</button>
+            <button class="boton suave" id="cancelar" type="button" disabled>Cancelar</button>
+          </div>
+          <div id="progreso" class="progreso oculto">
+            <div class="barra"><div id="progreso-barra"></div></div>
+            <p class="nota" id="progreso-texto"></p>
+          </div>
+        </div>
+
+        <div class="col-res" id="col-res">
+          <div class="mapa-cont"><div id="mapa"></div></div>
+          <div class="mapa-barra">
+            <div class="chips" id="capas" role="group" aria-label="Capa">
+              <button data-capa="despues" class="activa" type="button" disabled>Después</button>
+              <button data-capa="antes" type="button" disabled>Antes</button>
+              <button data-capa="falso" type="button" disabled>Falso color después</button>
+              <button data-capa="delta" type="button" disabled>Δ índice</button>
+              <button data-capa="hansen" type="button" disabled>Hansen</button>
+              <button data-capa="obs" type="button" disabled>Observaciones</button>
+              <button data-capa="ninguna" type="button" disabled>Solo mapa base</button>
+            </div>
+            <label class="check"><input type="checkbox" id="ver-cambio" checked disabled> Cambio</label>
+            <label class="campo-linea">Opacidad <input type="range" id="opacidad" min="0" max="1" step="0.05" value="1"></label>
+          </div>
+          <p class="nota">Clic en el mapa para ver los valores de un píxel.</p>
+          <div id="resultados"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= EXACTITUD ================= -->
+    <section id="exactitud" class="panel" role="tabpanel">
+      <div class="tarjeta texto">
+        <h2>Validar con una muestra</h2>
+        <p>El área que cuenta el mapa (píxeles marcados × área del píxel) arrastra los errores de omisión y de comisión. La buena práctica (Olofsson et al., 2014) es revisar una muestra aleatoria estratificada de puntos y estimar el área con la matriz de error: así el área sale corregida y con intervalo de confianza. Revisa cada punto en las dos imágenes y responde si hubo pérdida real de vegetación.</p>
+        <div id="ex-vacio" class="vacio"><p>Primero detecta cambios en una zona.</p></div>
+        <div id="ex-diseno" class="oculto">
+          <div class="rejilla-entradas">
+            <label class="campo">Exactitud del usuario esperada, cambio <input type="number" id="ex-ua1" value="0.7" min="0.5" max="0.99" step="0.05"></label>
+            <label class="campo">Exactitud del usuario esperada, sin cambio <input type="number" id="ex-ua0" value="0.95" min="0.5" max="0.999" step="0.01"></label>
+            <label class="campo">Error estándar objetivo de la exactitud global <input type="number" id="ex-se" value="0.02" min="0.005" max="0.05" step="0.005"></label>
+            <label class="campo">Mínimo por estrato <input type="number" id="ex-min" value="50" min="10" max="200" step="10"></label>
+          </div>
+          <p class="nota" id="ex-tamano"></p>
+          <div class="acciones">
+            <button class="boton" id="ex-generar" type="button">Generar muestra</button>
+            <label class="boton suave mini" for="ex-archivo">Abrir muestra revisada (CSV)</label>
+            <input type="file" id="ex-archivo" accept=".csv,text/csv" class="oculto">
+          </div>
+        </div>
+        <div id="ex-revision" class="oculto">
+          <div class="ex-cab"><b id="ex-contador"></b>
+            <div class="acciones">
+              <button class="boton suave mini" id="ex-anterior" type="button">Anterior</button>
+              <button class="boton suave mini" id="ex-siguiente" type="button">Siguiente</button>
+              <button class="boton suave mini" id="ex-irmapa" type="button">Ver en el mapa</button>
+              <button class="boton suave mini" id="ex-exportar" type="button">Guardar muestra (CSV)</button>
+            </div>
+          </div>
+          <div class="ex-chips">
+            <figure><canvas id="ex-c-antes" width="240" height="240"></canvas><figcaption>Antes</figcaption></figure>
+            <figure><canvas id="ex-c-despues" width="240" height="240"></canvas><figcaption>Después</figcaption></figure>
+            <figure><canvas id="ex-c-falso" width="240" height="240"></canvas><figcaption>Después, falso color (SWIR1, NIR, rojo)</figcaption></figure>
+          </div>
+          <p class="nota" id="ex-punto"></p>
+          <div class="acciones ex-respuestas">
+            <button class="boton" data-ref="1" type="button">Pérdida real</button>
+            <button class="boton" data-ref="0" type="button">Sin pérdida</button>
+            <button class="boton suave" data-ref="-1" type="button">No se puede saber</button>
+          </div>
+          <p class="nota">El cuadro mide 300 m de lado; la cruz marca el píxel de 10 m. No se dice en qué estrato está el punto para no sesgar la respuesta. Las respuestas se guardan en este navegador.</p>
+        </div>
+        <div id="ex-resultado"></div>
+      </div>
+    </section>
+
+    <!-- ================= METODOLOGÍA ================= -->
+    <section id="metodologia" class="panel" role="tabpanel">
+      <div class="tarjeta texto" id="metodologia-texto"></div>
+    </section>
+  </main>
+
+  <footer class="pie-pagina">
+    <div class="contenedor">
+      <p>Henry Conteron · Código bajo licencia MIT. Imágenes: Copernicus Sentinel-2 (ESA), L2A de Sen2Cor, servidas por Earth Search (Element 84) en el registro de datos abiertos de AWS. Pérdida de bosque: Hansen et al. (2013), Global Forest Change v1.12, CC BY 4.0. Relieve: AWS Terrain Tiles. Es una herramienta de apoyo: cada parche marcado es una hipótesis para revisar en el terreno o con imágenes de más detalle.</p>
+    </div>
+  </footer>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/proj4.min.js"></script>
+  <script src="vendor/geotiff.min.js"></script>
+  <script src="vendor/katex/katex.min.js"></script>
+  <script src="vendor/katex/auto-render.min.js"></script>
+  <script src="js/geo.js"></script>
+  <script src="js/stac.js"></script>
+  <script src="js/lector.js"></script>
+  <script src="js/procesado.js"></script>
+  <script src="js/flujo.js"></script>
+  <script src="js/cambio.js"></script>
+  <script src="js/dem.js"></script>
+  <script src="js/hansen.js"></script>
+  <script src="js/precision.js"></script>
+  <script src="js/exportar.js"></script>
+  <script src="js/graficos.js"></script>
+  <script src="js/metodologia.js"></script>
+  <script src="js/exactitud.js"></script>
+  <script src="js/app.js"></script>
+</body></html>

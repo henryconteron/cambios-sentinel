@@ -1,0 +1,134 @@
+/* Lectura de ventanas de COG (GeoTIFF optimizados para la nube) con geotiff.js, por peticiones de rango
+ * HTTP: solo se descargan los bloques que tocan la zona. Todo se lleva a la malla de trabajo por vecino
+ * más próximo (no se inventan valores; con la malla alineada a 60 m las bandas de 10 m no se remuestrean
+ * y cada píxel de 20 m se reparte exactamente en 2 × 2 de 10 m). */
+(function (raiz, fabrica) {
+  if (typeof module === "object" && module.exports) module.exports = fabrica(require("./geo.js"));
+  else { raiz.CS = raiz.CS || {}; raiz.CS.lector = fabrica(raiz.CS.geo); }
+})(typeof self !== "undefined" ? self : this, function (geo) {
+  "use strict";
+
+  var GT = null;          // módulo geotiff (se inyecta)
+  var pool = null;        // pool de decodificación en segundo plano (opcional)
+  var abiertos = {};      // url -> promesa de {tiff, imagen, info}
+  var bytes = 0;          // bytes pedidos (aprox., para informar)
+
+  function configurar(geotiffModulo, opciones) {
+    GT = geotiffModulo;
+    opciones = opciones || {};
+    if (opciones.pool) pool = opciones.pool;
+  }
+
+  function epsgDeImagen(img) {
+    var k = img.getGeoKeys ? img.getGeoKeys() : (img.geoKeys || {});
+    return k.ProjectedCSTypeGeoKey || k.GeographicTypeGeoKey || null;
+  }
+
+  function abrir(url) {
+    if (!abiertos[url]) {
+      abiertos[url] = GT.fromUrl(url, { allowFullFile: false, cacheSize: 200 }).then(function (tiff) {
+        return tiff.getImage(0).then(function (img) {
+          var o = img.getOrigin(), r = img.getResolution();
+          return { tiff: tiff, imagen: img, info: { ox: o[0], oy: o[1], rx: r[0], ry: r[1], w: img.getWidth(), h: img.getHeight(), epsg: epsgDeImagen(img) } };
+        });
+      });
+      abiertos[url].catch(function () { delete abiertos[url]; });
+    }
+    return abiertos[url];
+  }
+
+  function olvidar() { abiertos = {}; }
+
+  async function leerVentana(img, ventana, relleno) {
+    var datos = await img.readRasters({ window: ventana, samples: [0], interleave: false, fillValue: relleno, pool: pool || undefined });
+    return datos[0];
+  }
+
+  /* Lee un recurso en la malla `m`. Devuelve un arreglo tipado de tamaño m.w*m.h (mismo tipo que el
+   * archivo) con `relleno` (0) fuera de la imagen. */
+  async function leerEnMalla(url, m, opciones) {
+    opciones = opciones || {};
+    var relleno = opciones.relleno != null ? opciones.relleno : 0;
+    var a = await abrir(url);
+    var I = a.info, img = a.imagen;
+    var n = m.w * m.h;
+    var mismaProy = I.epsg === m.epsg;
+    var fcol, ffila; // (col, fila) de la malla -> columna/fila continua de la imagen
+    if (mismaProy) {
+      fcol = function (c) { return (m.x0 + (c + 0.5) * m.res - I.ox) / I.rx; };
+      ffila = function (f) { return (m.y0 - (f + 0.5) * m.res - I.oy) / I.ry; };
+    }
+    var ret = null;
+    if (!mismaProy) {
+      if (!I.epsg) throw new Error("La imagen no declara su proyección: " + url);
+      ret = geo.reticula(m, function (x, y) {
+        var ll = geo.aGeografico(m.epsg, x, y), p = geo.aProyectado(I.epsg, ll[0], ll[1]);
+        return [(p[0] - I.ox) / I.rx, (p[1] - I.oy) / I.ry];
+      }, 16);
+    }
+    // ventana de lectura: caja de las posiciones de la malla en la imagen
+    var c0 = Infinity, c1 = -Infinity, f0 = Infinity, f1 = -Infinity;
+    function incluir(u, v) { if (u < c0) c0 = u; if (u > c1) c1 = u; if (v < f0) f0 = v; if (v > f1) f1 = v; }
+    if (mismaProy) { incluir(fcol(0), ffila(0)); incluir(fcol(m.w - 1), ffila(m.h - 1)); }
+    else {
+      for (var t = 0; t <= 20; t++) {
+        var s = t / 20;
+        [[s * m.w, 0], [s * m.w, m.h], [0, s * m.h], [m.w, s * m.h]].forEach(function (cf) { var uv = ret(cf[0], cf[1]); incluir(uv[0], uv[1]); });
+      }
+    }
+    var ventana = [Math.floor(c0) - 1, Math.floor(f0) - 1, Math.ceil(c1) + 2, Math.ceil(f1) + 2];
+    // recortar a la imagen; si no hay intersección, todo relleno
+    var vc0 = Math.max(0, ventana[0]), vf0 = Math.max(0, ventana[1]), vc1 = Math.min(I.w, ventana[2]), vf1 = Math.min(I.h, ventana[3]);
+    if (vc1 <= vc0 || vf1 <= vf0) { var vacio = new (opciones.tipo || Uint16Array)(n); if (relleno !== 0) vacio.fill(relleno); return vacio; }
+    var vw = vc1 - vc0, vh = vf1 - vf0;
+    var datos = await leerVentana(img, [vc0, vf0, vc1, vf1], relleno);
+    bytes += vw * vh * (datos.BYTES_PER_ELEMENT || 2);
+    var salida = new datos.constructor(n);
+    if (relleno !== 0) salida.fill(relleno);
+    for (var f = 0; f < m.h; f++) {
+      for (var c = 0; c < m.w; c++) {
+        var u, v;
+        if (mismaProy) { u = fcol(c); v = ffila(f); }
+        else { var uv = ret(c + 0.5, f + 0.5); u = uv[0]; v = uv[1]; }
+        var cu = Math.floor(u) - vc0, fv = Math.floor(v) - vf0;
+        if (cu >= 0 && cu < vw && fv >= 0 && fv < vh) salida[f * m.w + c] = datos[fv * vw + cu];
+      }
+    }
+    return salida;
+  }
+
+  var SIN_DATO = -32768;
+
+  /* Lee una pasada (una o varias teselas del mismo día). Las bandas espectrales salen como reflectancia
+   * de superficie × 10 000 en Int16 (con el offset de cada ítem ya aplicado; SIN_DATO = −32768) y la
+   * capa SCL como Uint8 (0 = sin dato). Si la zona cruza dos teselas, el primer valor válido gana. */
+  async function leerPasada(itemsDelDia, m, claves, alAvanzar) {
+    var n = m.w * m.h, salida = {};
+    for (var k = 0; k < claves.length; k++) {
+      var clave = claves[k];
+      var esSCL = clave === "scl";
+      var arr = esSCL ? new Uint8Array(n) : new Int16Array(n).fill(SIN_DATO);
+      for (var t = 0; t < itemsDelDia.length; t++) {
+        var rec = itemsDelDia[t].recursos[clave];
+        var dn = await leerEnMalla(rec.href, m);
+        var nd = rec.nodata != null ? rec.nodata : 0;
+        if (esSCL) { for (var i = 0; i < n; i++) if (arr[i] === 0 && dn[i] !== nd) arr[i] = dn[i]; }
+        else {
+          var esc = rec.escala * 10000, off = rec.offset * 10000;
+          for (var j = 0; j < n; j++) {
+            if (arr[j] !== SIN_DATO || dn[j] === nd) continue;
+            var v = Math.round(dn[j] * esc + off);
+            arr[j] = v < -32767 ? -32767 : v > 32767 ? 32767 : v;
+          }
+        }
+        if (alAvanzar) alAvanzar(clave, t);
+      }
+      salida[clave] = arr;
+    }
+    return salida;
+  }
+
+  function bytesLeidos() { return bytes; }
+
+  return { configurar: configurar, abrir: abrir, olvidar: olvidar, leerEnMalla: leerEnMalla, leerPasada: leerPasada, SIN_DATO: SIN_DATO, bytesLeidos: bytesLeidos };
+});
