@@ -64,3 +64,7 @@ tests/                pruebas
 - Pérdida de bosque: Hansen et al. (2013), Global Forest Change 2000–2024 v1.12, CC BY 4.0.
 - Relieve: AWS Terrain Tiles (Tilezen), en tierra derivado de SRTM.
 - Mapas base: Esri World Imagery, OpenStreetMap y OpenTopoMap, con sus atribuciones.
+
+## Citar y cambios
+
+Los datos para citar están en [CITATION.cff](CITATION.cff) (GitHub los muestra en «Cite this repository») y los cambios, en [CHANGELOG.md](CHANGELOG.md). Cada cambio corre las pruebas de cálculo y `node tests/pagina.mjs`, que abre la página en Chrome y recorre todas las pestañas (necesita Node 22, sin instalar nada más).

@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "Si usas esta herramienta, cítala con estos datos."
+type: software
+title: "Cambios en el terreno con Sentinel-2"
+authors:
+  - family-names: Conteron
+    given-names: Henry
+url: "https://henryconteron.github.io/cambios-sentinel/"
+repository-code: "https://github.com/henryconteron/cambios-sentinel"
+license: MIT
+abstract: "Compara imágenes Sentinel-2 de dos periodos en una zona que dibujas y marca suelo desnudo nuevo, agua nueva (pozas de minería) y posibles deslizamientos, con el área y su incertidumbre. Datos abiertos de Copernicus, sin registro."
+keywords:
+  - "teledetección"
+  - "Sentinel-2"
+  - "deforestación"
+  - "minería"
+  - "Amazonía"
