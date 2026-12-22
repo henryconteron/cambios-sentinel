@@ -176,6 +176,14 @@ titulo("cambio");
   cerca(d.estad.mediana, -0.05, 0.01, "la mediana sigue el corrimiento general");
   const sens = cambio.sensibilidad(A, B, zona, w, h, {}, pend, [-0.9, -0.3, -0.1]);
   bien(sens[0].pixeles <= sens[1].pixeles && sens[1].pixeles <= sens[2].pixeles, "sensibilidad monótona con el umbral");
+  bien(d.omitidos === 0, "sin omisiones cuando el cambio ocupa una parte pequeña de la zona");
+  // cambio en el 60 % de la zona: la mediana ya es cambio y el umbral robusto no sirve
+  const A6 = { ndvi: new Float32Array(n), mndwi: new Float32Array(n).fill(-0.5) }, B6 = { ndvi: new Float32Array(n), mndwi: new Float32Array(n).fill(-0.5) };
+  for (let i = 0; i < n; i++) { A6.ndvi[i] = 0.8 + 0.02 * normal(); B6.ndvi[i] = (i < 0.6 * n ? 0.1 : 0.8) + 0.02 * normal(); }
+  const r6 = cambio.detectar(A6, B6, zona, w, h, { umcPx: 10 }), o6 = cambio.detectar(A6, B6, zona, w, h, { umcPx: 10, metodo: "otsu" });
+  const area = q => q.clase.reduce((a, c) => a + (c >= 1 && c <= 4 ? 1 : 0), 0) / n;
+  bien(area(r6) < 0.05 && r6.omitidos / n > 0.55, "con el 60 % cambiado el umbral robusto falla y lo delata (" + (100 * r6.omitidos / n).toFixed(0) + " % omitido)");
+  bien(area(o6) > 0.55 && o6.omitidos / n < 0.01, "Otsu sí lo detecta (" + (100 * area(o6)).toFixed(0) + " %)");
   // componentes frente a etiquetado por inundación
   const mk = new Uint8Array(50 * 50); for (let i = 0; i < mk.length; i++) mk[i] = azar() < 0.35 ? 1 : 0;
   const comp = cambio.componentes(mk, 50, 50, v2 => v2 === 1);

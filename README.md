@@ -19,7 +19,7 @@ La pestaña **Metodología** tiene las ecuaciones, los supuestos, la verificaci�
 ## Verificación
 
 ```
-node tests/pruebas.js          # 178 pruebas del núcleo, sin red
+node tests/pruebas.js          # 181 pruebas del núcleo, sin red
 node tests/pruebas.js --red    # + 4 con datos reales de AWS (necesita pngjs en NODE_PATH)
 npx http-server -p 8125 .      # y en otra terminal:
 node tests/interfaz.js         # 18 pruebas de la página completa en Chrome sin ventana (puppeteer)

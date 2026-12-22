@@ -39,7 +39,7 @@ con \(V\) la varianza en una ventana de 7 × 7. Es nube si CDI < −0.5, con cre
 <p>Detección por diferencia de imágenes (Singh, 1989; Lu et al., 2004). El umbral se calcula sobre los píxeles de la zona con datos en los dos periodos:</p>
 <ul>
 <li><b>Robusto (por defecto):</b> \(\Delta \le \tilde\Delta - k\,\hat\sigma\), con \(\tilde\Delta\) la mediana y \(\hat\sigma = 1.4826\,\mathrm{MAD}\), un estimador de σ que no se infla con los propios cambios (Rousseeuw y Croux, 1993). Leys et al. (2013) recomiendan k entre 2.5 y 3; se usa k = 3. Usar la mediana en lugar de cero corrige diferencias de fecha, iluminación o atmósfera que afectan a toda la escena (entre octubre de 2021 y enero de 2022 el NDVI medio del bosque en Napo bajó 0.11 sin que hubiera talas).</li>
-<li><b>Otsu (1979):</b> el umbral que maximiza la varianza entre clases del histograma. Solo es fiable si el histograma tiene dos grupos claros; la página muestra la separabilidad η y avisa si es baja. Cuando el cambio ocupa poco de la zona, Otsu suele cortar mal.</li>
+<li><b>Otsu (1979):</b> el umbral que maximiza la varianza entre clases del histograma. Solo es fiable si el histograma tiene dos grupos claros; la página muestra la separabilidad η y avisa si es baja. Cuando el cambio ocupa poco de la zona, Otsu suele cortar mal; cuando ocupa cerca de la mitad o más es preferible al robusto.</li>
 <li><b>Fijo:</b> un valor que elijas.</li>
 </ul>
 <p>Además del umbral, un píxel solo cuenta como pérdida si:</p>

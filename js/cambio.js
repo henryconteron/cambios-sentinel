@@ -93,11 +93,15 @@
     if (par.metodo === "otsu") umbral = ot.umbral;
     else if (par.metodo === "fijo") umbral = par.umbralFijo;
     else umbral = est.mediana - par.k * est.sigmaRobusta;
-    var clase = new Uint8Array(n).fill(SIN_DATOS);
+    var clase = new Uint8Array(n).fill(SIN_DATOS), omitidos = 0;
     for (var j = 0; j < n; j++) {
       if (!zona[j] || !isFinite(d[j])) continue;
       clase[j] = 0;
-      if (!(d[j] <= umbral)) continue;
+      if (!(d[j] <= umbral)) {
+        // Vegetación que pasó a suelo desnudo y aun así quedó fuera: el umbral es demasiado estricto.
+        if (A.ndvi[j] >= par.vegAntes && B.ndvi[j] < par.sueloNDVI) omitidos++;
+        continue;
+      }
       var nA = A.ndvi[j], nB = B.ndvi[j], wB = B.mndwi[j], wA = A.mndwi[j];
       if (!(nA >= par.vegAntes)) continue;
       var aguaNueva = wB > par.aguaMNDWI && !(wA > par.aguaMNDWI);
@@ -113,7 +117,7 @@
       if (e > 0 && comp.tamanos[e] < par.umcPx) { clase[p] = 0; quitados++; }
     }
     for (var q = 1; q < comp.tamanos.length; q++) if (comp.tamanos[q] >= par.umcPx) parches++;
-    return { clase: clase, d: d, umbral: umbral, estad: { mediana: est.mediana, sigmaRobusta: est.sigmaRobusta, media: est.media, desv: est.desv, n: est.n, p01: est.p01, p99: est.p99 }, otsu: ot, quitadosUMC: quitados, parches: parches, parametros: par, ordenado: est.ordenado };
+    return { clase: clase, d: d, umbral: umbral, estad: { mediana: est.mediana, sigmaRobusta: est.sigmaRobusta, media: est.media, desv: est.desv, n: est.n, p01: est.p01, p99: est.p99 }, otsu: ot, quitadosUMC: quitados, omitidos: omitidos, parches: parches, parametros: par, ordenado: est.ordenado };
   }
 
   /* Área perdida para varios umbrales (sensibilidad), sin la UMC, sobre las mismas reglas. */

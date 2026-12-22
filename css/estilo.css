@@ -59,6 +59,7 @@ body {
 }
 .contenedor { max-width: 1240px; margin: 0 auto; padding: 0 20px; }
 a { color: var(--acento); }
+.leaflet-container .leaflet-control-attribution a { text-decoration: underline; }
 code { font-size: .9em; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
 
 /* Cabecera */
@@ -122,10 +123,10 @@ main { padding-top: 18px; padding-bottom: 24px; }
 }
 
 /* Datos a la izquierda, resultados a la derecha */
-.par { display: grid; gap: 18px; }
+.par { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .par > .col-res > .tarjeta, .par > .col-datos > .tarjeta { margin-bottom: 0; }
 .par { margin-bottom: 18px; }
-.dos-col { display: grid; gap: 18px; }
+.dos-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .vacio {
   display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px;
   border: 1.5px dashed var(--borde); border-radius: var(--radio); padding: 28px 20px; color: var(--suave); min-height: 180px;
@@ -261,7 +262,9 @@ svg.grafico { width: 100%; height: auto; display: block; font-family: inherit; }
 .texto p, .texto li { max-width: 78ch; }
 .texto .ecuacion { overflow-x: auto; max-width: none; padding: 2px 0; }
 .referencias li { margin-bottom: 8px; font-size: .92rem; }
+.referencias li, .texto li { overflow-wrap: anywhere; }
 .katex { font-size: 1.05em; }
+.katex-display { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
 
 .pie-pagina { color: var(--suave); font-size: .85rem; padding-bottom: 32px; }
 .pie-pagina p { margin: 4px 0; }
