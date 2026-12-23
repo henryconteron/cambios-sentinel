@@ -146,13 +146,14 @@
     var ni = [n[0][0] + n[0][1], n[1][0] + n[1][1]];
     if (ni[0] < 2 || ni[1] < 2) { cont.innerHTML = "<p class='nota'>Responde al menos dos puntos de cada estrato para ver la estimación.</p>"; return; }
     var a = areasPx(estratos()), ha = R.m.areaPixelReal / 1e4;
-    var r = P.estimar(n, [a[0] * ha, a[1] * ha]);
-    var h = "<h3>Estimación con la muestra</h3><div class='cifras'><div class='cifra grande'><span>Área de cambio estimada</span><b>" + fmt(r.area[1], 1) + " ± " + fmt(r.ic[1], 1) + " ha</b><small>IC 95 %; el mapa cuenta " + fmt(a[1] * ha, 1) + " ha</small></div></div>";
+    var A = [a[0] * ha, a[1] * ha], r = P.estimar(n, A), I = P.intervalos(n, A);
+    var de = function (v, d) { return "<br><small>" + fmt(v[0], d) + " a " + fmt(v[1], d) + "</small>"; };
+    var h = "<h3>Estimación con la muestra</h3><div class='cifras'><div class='cifra grande'><span>Área de cambio estimada</span><b>" + fmt(r.area[1], 1) + " ha</b><small>IC 95 %: de " + fmt(I.area[1][0], 0) + " a " + fmt(I.area[1][1], 0) + " ha. El mapa cuenta " + fmt(a[1] * ha, 1) + " ha</small></div></div>";
     h += "<table class='tabla'><thead><tr><th>Mapa \\ referencia</th><th class='num'>Sin pérdida</th><th class='num'>Pérdida</th><th class='num'>Exactitud del usuario</th></tr></thead><tbody>" +
-      "<tr><td>Sin cambio</td><td class='num'>" + n[0][0] + "</td><td class='num'>" + n[0][1] + "</td><td class='num'>" + fmt(r.UA[0], 3) + " ± " + fmt(1.96 * r.seUA[0], 3) + "</td></tr>" +
-      "<tr><td>Cambio</td><td class='num'>" + n[1][0] + "</td><td class='num'>" + n[1][1] + "</td><td class='num'>" + fmt(r.UA[1], 3) + " ± " + fmt(1.96 * r.seUA[1], 3) + "</td></tr>" +
-      "<tr><td>Exactitud del productor</td><td class='num'>" + fmt(r.PA[0], 3) + " ± " + fmt(1.96 * r.sePA[0], 3) + "</td><td class='num'>" + fmt(r.PA[1], 3) + " ± " + fmt(1.96 * r.sePA[1], 3) + "</td><td class='num'>Global " + fmt(r.OA, 3) + " ± " + fmt(1.96 * r.seOA, 3) + "</td></tr></tbody></table>";
-    h += "<p class='nota'>Intervalos al 95 % (± 1.96 errores estándar). Exactitud del usuario del cambio: de lo que el mapa marca, qué fracción es cambio real (errores de comisión). Exactitud del productor: del cambio real, qué fracción encontró el mapa (omisión). Pocos puntos en el estrato sin cambio que resulten ser pérdida pesan mucho porque ese estrato es grande: si la exactitud del productor sale baja con un intervalo enorme, revisa más puntos." + (dudosos ? " Se dejaron fuera " + dudosos + " puntos marcados como «no se puede saber»; si son muchos, la estimación puede sesgarse." : "") + "</p>";
+      "<tr><td>Sin cambio</td><td class='num'>" + n[0][0] + "</td><td class='num'>" + n[0][1] + "</td><td class='num'>" + fmt(r.UA[0], 2) + de(I.UA[0], 2) + "</td></tr>" +
+      "<tr><td>Cambio</td><td class='num'>" + n[1][0] + "</td><td class='num'>" + n[1][1] + "</td><td class='num'>" + fmt(r.UA[1], 2) + de(I.UA[1], 2) + "</td></tr>" +
+      "<tr><td>Exactitud del productor</td><td class='num'>" + fmt(r.PA[0], 2) + de(I.PA[0], 2) + "</td><td class='num'>" + fmt(r.PA[1], 2) + de(I.PA[1], 2) + "</td><td class='num'>Global " + fmt(r.OA, 2) + de(I.OA, 2) + "</td></tr></tbody></table>";
+    h += "<p class='nota'>Debajo de cada valor, su intervalo al 95 % (previa de Jeffreys, válido también con pocos puntos). Con la fórmula habitual de Olofsson et al. (2014) el área sería " + fmt(r.area[1], 1) + " ± " + fmt(r.ic[1], 1) + " ha" + (n[0][1] < 5 ? ", pero con solo " + n[0][1] + (n[0][1] === 1 ? " pérdida encontrada" : " pérdidas encontradas") + " fuera del cambio esa fórmula se queda corta" : "") + ". Exactitud del usuario del cambio: de lo que el mapa marca, qué fracción es cambio real (errores de comisión). Exactitud del productor: del cambio real, qué fracción encontró el mapa (omisión). Pocos puntos en el estrato sin cambio que resulten ser pérdida pesan mucho porque ese estrato es grande: si la exactitud del productor sale baja con un intervalo enorme, revisa más puntos." + (dudosos ? " Se dejaron fuera " + dudosos + " puntos marcados como «no se puede saber»; si son muchos, la estimación puede sesgarse." : "") + "</p>";
     cont.innerHTML = h;
   }
 

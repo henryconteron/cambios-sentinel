@@ -226,6 +226,11 @@ titulo("precisión");
   ref.forEach((x, i) => { cerca(Math.round(r.area[i]), x[0], 0, "área clase " + (i + 1) + " = tabla de Olofsson et al."); cerca(Math.round(r.ic[i]), x[1], 0, "IC 95 % clase " + (i + 1)); });
   cerca(r.UA[0], 0.88, 0.0005, "exactitud del usuario, deforestación"); cerca(r.PA[0], 0.75, 0.002, "exactitud del productor, deforestación");
   cerca(r.OA, 0.947, 0.0005, "exactitud global");
+  // intervalos con previa de Jeffreys: cuantiles de Beta(41.5, 5.5) y Beta(1.5, 97.5) calculados con SciPy
+  const I = P.intervalos([[97, 1], [5, 41]], [13576, 76.7]);
+  cerca(I.UA[1][0], 0.77807, 0.004, "Jeffreys: exactitud del usuario, límite inferior"); cerca(I.UA[1][1], 0.95729, 0.004, "Jeffreys: exactitud del usuario, límite superior");
+  cerca(I.area[1][0], 82.54, 4, "Jeffreys: área, límite inferior"); cerca(I.area[1][1], 701.68, 20, "Jeffreys: área, límite superior");
+  bien(P.intervalos([[100, 0], [5, 45]], [13500, 77]).area[1][0] > 0, "sin omisiones en la muestra el límite inferior sigue siendo positivo");
   bien(P.tamanoMuestra([0.02, 0.015, 0.32, 0.645], [0.7, 0.6, 0.9, 0.95], 0.01) === 641, "tamaño de muestra = 641 (ejemplo del artículo)");
   const rep = P.repartir(641, [0.02, 0.015, 0.32, 0.645], 75);
   bien(rep[0] === 75 && rep[1] === 75 && rep.reduce((a, b) => a + b, 0) === 641, "reparto con mínimo por estrato");

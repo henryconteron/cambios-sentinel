@@ -79,6 +79,41 @@
     };
   }
 
+  /* Intervalos que siguen siendo válidos con pocos aciertos raros. La fórmula ± 1.96 S supone normalidad; si
+   * en un estrato enorme solo 0 o 1 puntos resultan ser cambio, cubre bastante menos del 95 % y puede dar
+   * un límite negativo. Aquí cada proporción nij/ni· tiene distribución a posteriori Beta(nij + ½, ni· − nij + ½)
+   * (previa de Jeffreys; Brown et al., 2001) y se propagan N muestras a las áreas y exactitudes.
+   * Devuelve percentiles 2.5 y 97.5 por clase de referencia. */
+  function intervalos(n, A, opciones) {
+    opciones = opciones || {};
+    var N = opciones.N || 20000, r = azar(opciones.semilla || 1950), q = n.length;
+    var Atot = A.reduce(function (s, a) { return s + a; }, 0);
+    var ni = n.map(function (f) { return f.reduce(function (s, v) { return s + v; }, 0); });
+    function normal() { return Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r()); }
+    function gamma(k) { // Marsaglia y Tsang (2000); para k < 1, G(k) = G(k + 1)·U^(1/k)
+      if (k < 1) return gamma(k + 1) * Math.pow(1 - r(), 1 / k);
+      var d = k - 1 / 3, c = 1 / Math.sqrt(9 * d);
+      for (;;) {
+        var x = normal(), v = 1 + c * x; if (v <= 0) continue;
+        v = v * v * v;
+        if (Math.log(1 - r()) < 0.5 * x * x + d - d * v + d * Math.log(v)) return d * v;
+      }
+    }
+    var area = [], UA = [], PA = [], OA = new Float64Array(N), j, m, i;
+    for (j = 0; j < q; j++) { area.push(new Float64Array(N)); UA.push(new Float64Array(N)); PA.push(new Float64Array(N)); }
+    for (j = 0; j < q; j++) for (m = 0; m < N; m++) {
+      var s = 0, propio = 0;
+      for (i = 0; i < q; i++) {
+        var g = gamma(n[i][j] + 0.5), p = g / (g + gamma(ni[i] - n[i][j] + 0.5));
+        s += A[i] * p;
+        if (i === j) { propio = A[i] * p; UA[j][m] = p; }
+      }
+      area[j][m] = s; PA[j][m] = propio / s; OA[m] += propio / Atot;
+    }
+    function lim(v) { var o = Array.from(v).sort(function (a, b) { return a - b; }); return [o[Math.floor(0.025 * (N - 1))], o[Math.ceil(0.975 * (N - 1))]]; }
+    return { area: area.map(lim), UA: UA.map(lim), PA: PA.map(lim), OA: lim(OA) };
+  }
+
   /* Muestra aleatoria estratificada sin reemplazo: `estrato` (Uint8: índice de estrato, 255 = fuera).
    * Devuelve [{indice, estrato}] con `porEstrato[e]` puntos (o todos si hay menos). Algoritmo de
    * reservorio (Vitter, 1985) en una pasada. */
@@ -99,5 +134,5 @@
     return { puntos: out, tamanosEstrato: vistos };
   }
 
-  return { estimar: estimar, tamanoMuestra: tamanoMuestra, repartir: repartir, muestrear: muestrear, azar: azar };
+  return { estimar: estimar, intervalos: intervalos, tamanoMuestra: tamanoMuestra, repartir: repartir, muestrear: muestrear, azar: azar };
 });
