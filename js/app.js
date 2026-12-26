@@ -9,43 +9,56 @@
 
   lector.configurar(window.GeoTIFF, { pool: window.GeoTIFF.Pool ? new window.GeoTIFF.Pool() : null });
 
-  var est = { zona: null, malla: null, escenas: { A: [], B: [] }, res: null, cancelar: false, capa: "despues", ejemplo: null };
+  var est = { zona: null, malla: null, escenas: { A: [], B: [] }, res: null, cancelar: false, capa: "despues", ejemplo: null, puesto: {}, km2: 0, avance: null, buscando: false, listo: false };
 
   /* ------------------------------------------------------------ pestañas */
-  document.querySelectorAll(".pestanas button").forEach(function (b) {
-    b.addEventListener("click", function () {
-      document.querySelectorAll(".pestanas button").forEach(function (x) { x.classList.toggle("activa", x === b); x.setAttribute("aria-selected", x === b); });
-      document.querySelectorAll(".panel").forEach(function (p) { p.classList.toggle("activo", p.id === b.dataset.panel); });
-      if (b.dataset.panel === "herramienta") setTimeout(function () { mapa.invalidateSize(); }, 50);
-      if (b.dataset.panel === "metodologia") CS.metodologia.pintar($("metodologia-texto"));
-      if (b.dataset.panel === "exactitud") CS.exactitud.mostrar();
-    });
-  });
+  function abrir(panel, sinPaso) {
+    document.querySelectorAll(".pestanas button").forEach(function (x) { x.classList.toggle("activa", x.dataset.panel === panel); x.setAttribute("aria-selected", x.dataset.panel === panel ? "true" : "false"); });
+    document.querySelectorAll(".panel").forEach(function (p) { p.classList.toggle("activo", p.id === panel); });
+    Marco.detalle(panel, sinPaso);
+    // El mapa se crea al abrirlo y pasa de una sección a otra: hasta entonces no se pide nada a otros sitios.
+    if (panel === "zona" || panel === "cambio") {
+      $("hueco-" + panel).appendChild($("bloque-mapa"));
+      if (!mapa) crearMapa();
+      setTimeout(function () { mapa.invalidateSize(); if (est.zona) mapa.fitBounds(capaZona.getBounds(), { padding: [20, 20] }); }, 50);
+    }
+    if (panel === "metodologia") CS.metodologia.pintar($("metodologia-texto"));
+    if (panel === "exactitud") CS.exactitud.mostrar();
+  }
+  document.querySelectorAll(".pestanas button").forEach(function (b) { b.addEventListener("click", function () { abrir(b.dataset.panel); }); });
 
   function aviso(t, tipo) {
+    if (t && est.listo && Marco.vista() !== "detalle") Marco.aviso(t);
     var n = $("nota-estado");
     n.textContent = t || ""; n.className = "nota-estado" + (t ? "" : " oculta") + (tipo ? " " + tipo : "");
   }
 
   /* ------------------------------------------------------------ mapa */
-  var mapa = L.map("mapa", { zoomControl: true, preferCanvas: true }).setView([-1.5, -78.3], 7);
-  var bases = {
-    "Satélite (Esri)": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Imágenes &copy; Esri, Maxar, Earthstar Geographics" }),
-    "OpenStreetMap": L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; colaboradores de OpenStreetMap" }),
-    "Topográfico (OpenTopoMap)": L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", { maxZoom: 17, attribution: "Mapa &copy; OpenTopoMap (CC-BY-SA), datos &copy; OpenStreetMap" })
-  };
-  bases["Satélite (Esri)"].addTo(mapa);
-  L.control.layers(bases, null, { position: "topright" }).addTo(mapa);
-  L.control.scale({ imperial: false }).addTo(mapa);
-  var capaZona = L.geoJSON(null, { style: { color: "#ffcc00", weight: 2, fill: false, dashArray: "6 4" } }).addTo(mapa);
-  var capaRaster = null, capaCambio = null, capaMuestra = L.layerGroup().addTo(mapa);
-  var leyenda = L.control({ position: "bottomleft" });
-  leyenda.onAdd = function () { var d = L.DomUtil.create("div", "leyenda-mapa oculto"); d.id = "leyenda"; return d; };
-  leyenda.addTo(mapa);
+  var mapa = null, capaZona = null, capaRaster = null, capaCambio = null;
+  function crearMapa() {
+    mapa = L.map("mapa", { zoomControl: true, preferCanvas: true }).setView([-1.5, -78.3], 7);
+    var bases = {
+      "Satélite (Esri)": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Imágenes &copy; Esri, Maxar, Earthstar Geographics" }),
+      "OpenStreetMap": L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; colaboradores de OpenStreetMap" }),
+      "Topográfico (OpenTopoMap)": L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", { maxZoom: 17, attribution: "Mapa &copy; OpenTopoMap (CC-BY-SA), datos &copy; OpenStreetMap" })
+    };
+    bases["Satélite (Esri)"].addTo(mapa);
+    L.control.layers(bases, null, { position: "topright" }).addTo(mapa);
+    L.control.scale({ imperial: false }).addTo(mapa);
+    capaZona = L.geoJSON(null, { style: { color: "#ffcc00", weight: 2, fill: false, dashArray: "6 4" } }).addTo(mapa);
+    var leyenda = L.control({ position: "bottomleft" });
+    leyenda.onAdd = function () { var d = L.DomUtil.create("div", "leyenda-mapa oculto"); d.id = "leyenda"; return d; };
+    leyenda.addTo(mapa);
+    mapa.on("click", clicMapa); mapa.on("mousemove", moverMapa);
+    mapa.on("dblclick", function () { if (dibujo && dibujo.modo === "poli") cerrarPoligono(); });
+    if (est.zona) capaZona.addData(est.zona);
+    pintarCapas();
+  }
 
   /* ------------------------------------------------------------ dibujo de la zona */
   var dibujo = null; // {modo, puntos, capa}
   function terminarDibujo() {
+    if (!mapa) return;
     if (dibujo && dibujo.capa) mapa.removeLayer(dibujo.capa);
     dibujo = null; mapa.getContainer().style.cursor = "";
     $("z-rect").classList.remove("modo-activo"); $("z-poli").classList.remove("modo-activo");
@@ -60,7 +73,7 @@
   }
   $("z-rect").onclick = function () { empezarDibujo("rect"); };
   $("z-poli").onclick = function () { empezarDibujo("poli"); };
-  mapa.on("click", function (e) {
+  function clicMapa(e) {
     if (!dibujo) { consultar(e.latlng); return; }
     var p = [e.latlng.lng, e.latlng.lat];
     if (dibujo.modo === "rect") {
@@ -79,14 +92,13 @@
       dibujo.puntos.push(p);
     }
     if (dibujo) dibujo.capa.setLatLngs(dibujo.puntos.map(function (q) { return [q[1], q[0]]; }));
-  });
-  mapa.on("mousemove", function (e) {
+  }
+  function moverMapa(e) {
     if (!dibujo || !dibujo.puntos.length) return;
     var pts = dibujo.puntos.slice(), c = [e.latlng.lng, e.latlng.lat];
     if (dibujo.modo === "rect") { var a = pts[0]; pts = [a, [c[0], a[1]], c, [a[0], c[1]], a]; } else pts.push(c);
     dibujo.capa.setLatLngs(pts.map(function (q) { return [q[1], q[0]]; }));
-  });
-  mapa.on("dblclick", function () { if (dibujo && dibujo.modo === "poli") cerrarPoligono(); });
+  }
   function cerrarPoligono() {
     var pts = dibujo.puntos.slice();
     // el doble clic agrega dos puntos casi iguales: quitar repetidos
@@ -123,19 +135,28 @@
   }
 
   function fijarZona(g, sinZoom) {
-    est.zona = g; est.malla = null; capaZona.clearLayers();
+    est.zona = g; est.malla = null; est.km2 = 0; est.ejemplo = null; if (capaZona) capaZona.clearLayers();
+    if (est.res) quitarResultado(); // era de otra zona
     est.escenas = { A: [], B: [] }; $("escenas").innerHTML = "";
-    if (!g) { $("z-info").textContent = ""; actualizarBotones(); guardarEnlace(); return; }
+    if (!g) { $("z-info").textContent = ""; actualizarBotones(); guardar(); return; }
     try {
       var m = geo.mallaDeZona(g, { res: 10 });
       var km2 = m.pixelesZona * m.areaPixelReal / 1e6;
-      capaZona.addData(g);
-      if (!sinZoom) mapa.fitBounds(capaZona.getBounds(), { padding: [20, 20] });
+      est.km2 = km2; est.epsg = m.epsg;
+      if (capaZona) capaZona.addData(g);
+      if (mapa && !sinZoom) mapa.fitBounds(capaZona.getBounds(), { padding: [20, 20] });
       $("z-info").innerHTML = "Área: <b>" + fmt(km2, 2) + " km²</b> · malla UTM " + (m.epsg % 100) + (m.epsg > 32700 ? "S" : "N") + " (EPSG:" + m.epsg + "), " + m.w + " × " + m.h + " píxeles de 10 m." +
         (km2 > AREA_MAX_KM2 ? ' <span class="aviso-txt">Es más que el máximo de ' + AREA_MAX_KM2 + " km²: achica la zona.</span>" : km2 > 60 ? ' <span class="aviso-txt">Zona grande: el cálculo puede tardar varios minutos.</span>' : "");
       est.malla = km2 <= AREA_MAX_KM2 ? m : null;
     } catch (err) { aviso(err.message, "error"); }
-    actualizarBotones(); guardarEnlace();
+    actualizarBotones(); guardar(); if (est.listo) Marco.refrescar();
+  }
+  function quitarResultado() {
+    est.res = null; cacheCapas = {};
+    if (mapa) { if (capaRaster) mapa.removeLayer(capaRaster); if (capaCambio) mapa.removeLayer(capaCambio); capaRaster = capaCambio = null; pintarLeyenda(); }
+    document.querySelectorAll("#capas button").forEach(function (b) { b.disabled = true; }); $("ver-cambio").disabled = true;
+    $("resultados").innerHTML = "<p class='nota'>Todavía no hay una comparación. Hazla en Las imágenes.</p>";
+    CS.exactitud.nuevoResultado(null);
   }
 
   /* ------------------------------------------------------------ fechas y ejemplo */
@@ -146,17 +167,22 @@
       nota: "Ejemplo: la expansión de la minería ilegal de oro en Yutzupino, en el río Jatunyacu cerca de Puerto Napo. MAAP #151 (Amazon Conservation y EcoCiencia, 2022) reportó 70 ha nuevas entre octubre de 2021 y enero de 2022, más 6 ha en enero, con imágenes Planet. En enero y febrero de 2022 las pasadas de Sentinel-2 están nubladas sobre la confluencia, por eso el periodo después va de abril a septiembre de 2022."
     }
   };
-  $("z-ejemplo").onchange = function () {
-    var e = EJEMPLOS[this.value]; if (!e) return;
+  function abrirEjemplo(k) {
+    var e = EJEMPLOS[k]; if (!e) return;
     $("a-desde").value = e.a[0]; $("a-hasta").value = e.a[1]; $("b-desde").value = e.b[0]; $("b-hasta").value = e.b[1];
-    fijarZona(e.zona); aviso(e.nota);
-  };
-  (function fechasIniciales() {
+    est.puesto.fechas = 1; fijarZona(e.zona); est.ejemplo = k; guardar(); if (est.listo) Marco.refrescar(); aviso(Marco.vista() === "detalle" ? e.nota : "");
+  }
+  $("z-ejemplo").onchange = function () { abrirEjemplo(this.value); };
+  ["a-desde", "a-hasta", "b-desde", "b-hasta"].forEach(function (id) { $(id).addEventListener("change", cambioFechas); });
+  // Las pasadas encontradas son de las fechas anteriores.
+  function cambioFechas() { est.puesto.fechas = 1; est.ejemplo = null; est.escenas = { A: [], B: [] }; $("escenas").innerHTML = ""; actualizarBotones(); guardar(); }
+  function fechasIniciales() {
     var hoy = new Date(), iso = function (d) { return d.toISOString().slice(0, 10); };
     var b1 = new Date(hoy), b0 = new Date(hoy); b0.setMonth(b0.getMonth() - 4);
     var a1 = new Date(hoy), a0 = new Date(hoy); a1.setFullYear(a1.getFullYear() - 1); a0.setFullYear(a0.getFullYear() - 1); a0.setMonth(a0.getMonth() - 4);
     $("a-desde").value = iso(a0); $("a-hasta").value = iso(a1); $("b-desde").value = iso(b0); $("b-hasta").value = iso(b1);
-  })();
+  }
+  fechasIniciales();
 
   function actualizarBotones() {
     $("buscar").disabled = !est.malla;
@@ -171,7 +197,7 @@
     var a0 = $("a-desde").value, a1 = $("a-hasta").value, b0 = $("b-desde").value, b1 = $("b-hasta").value;
     if (!(a0 && a1 && b0 && b1) || a0 > a1 || b0 > b1) { aviso("Revisa las fechas de los periodos.", "error"); return; }
     if (a1 >= b0) { aviso("El periodo antes debe terminar antes de que empiece el periodo después.", "error"); return; }
-    this.disabled = true; aviso("Buscando escenas en Earth Search…");
+    this.disabled = true; est.buscando = true; aviso("Buscando escenas en Earth Search…"); Marco.refrescar();
     try {
       var nubes = +$("nubes-max").value, maxP = +$("max-pasadas").value;
       var r = await Promise.all([stac.buscar(est.zona, a0, a1, { nubesMax: nubes }), stac.buscar(est.zona, b0, b1, { nubesMax: nubes })]);
@@ -187,7 +213,7 @@
     } catch (err) {
       aviso("No pude buscar en Earth Search: " + err.message + ". Si persiste, puede ser un problema de red o del servicio.", "error");
     }
-    this.disabled = false; actualizarBotones();
+    this.disabled = false; est.buscando = false; actualizarBotones(); Marco.refrescar();
   };
 
   function pintarEscenas() {
@@ -231,12 +257,12 @@
     $("c-k").classList.toggle("oculto", m !== "robusto"); $("c-fijo").classList.toggle("oculto", m !== "fijo");
   }
   $("p-metodo").onchange = mostrarMetodo;
-  $("p-defecto").onclick = function () { ponerParametros(null); guardarEnlace(); };
-  Object.keys(DEF).forEach(function (id) { $(id).addEventListener("change", function () { guardarEnlace(); if (est.res && !/p-(cdi|fmask|temporal|buffer|dem|hansen)/.test(id)) redetectar(); }); });
+  $("p-defecto").onclick = function () { ponerParametros(null); guardar(); };
+  Object.keys(DEF).forEach(function (id) { $(id).addEventListener("change", function () { guardar(); if (est.res && !/p-(cdi|fmask|temporal|buffer|dem|hansen)/.test(id)) redetectar(); }); });
 
   /* ------------------------------------------------------------ cálculo */
   function progreso(f, t) {
-    $("progreso").classList.remove("oculto");
+    $("progreso").classList.remove("oculto"); est.avance = { f: f, t: t, mb: lector.bytesLeidos() / 1048576 }; clearTimeout(est.reloj); est.reloj = setTimeout(Marco.refrescar, 150);
     $("progreso-barra").style.width = Math.round(100 * f) + "%";
     $("progreso-texto").textContent = t + " · " + fmt(lector.bytesLeidos() / 1048576, 0) + " MB leídos";
   }
@@ -254,7 +280,7 @@
     pas.A.concat(pas.B).forEach(function (p) { p.items.forEach(function (it) { if (it.epsg) epsgs[it.epsg] = (epsgs[it.epsg] || 0) + 1; }); });
     var lista = Object.keys(epsgs);
     if (lista.length === 1 && +lista[0] !== m.epsg && geo.esUTM(+lista[0])) m = est.malla = geo.mallaDeZona(est.zona, { res: 10, epsg: +lista[0] });
-    this.disabled = true; $("cancelar").disabled = false; est.cancelar = false; aviso("");
+    this.disabled = true; $("cancelar").disabled = false; est.cancelar = false; aviso(""); est.avance = { f: 0, t: "Empezando", mb: 0 }; est.error = ""; Marco.refrescar();
     var opcionesNubes = { buffer: Math.round(par.bufferM / m.res), cdi: par.cdi, fmask: par.fmask, temporal: par.temporal };
     try {
       var comp = {}, total = pas.A.length + pas.B.length, hechas = 0;
@@ -285,10 +311,11 @@
       setTimeout(function () { $("progreso").classList.add("oculto"); }, 1200);
     } catch (err) {
       $("progreso").classList.add("oculto");
+      est.error = err.message;
       aviso(err.message === "cancelado" ? "Cálculo cancelado." : "Falló el cálculo: " + err.message + (/fetch|network|Failed/i.test(err.message) ? ". Revisa la conexión; los datos vienen de AWS." : ""), "error");
       console.error(err);
     }
-    $("cancelar").disabled = true; actualizarBotones();
+    clearTimeout(est.reloj); est.avance = null; $("cancelar").disabled = true; actualizarBotones(); Marco.refrescar();
   };
 
   /* Tesela Terrarium -> RGBA */
@@ -315,7 +342,7 @@
     var s = R.det.estad.sigmaRobusta, med = R.det.estad.mediana;
     var us = par.metodo === "robusto" ? [par.k - 0.5, par.k, par.k + 0.5].map(function (k) { return med - k * s; }) : [R.det.umbral - 0.5 * s, R.det.umbral, R.det.umbral + 0.5 * s];
     R.sens = cambio.sensibilidad(R.I.A, R.I.B, zona, m.w, m.h, p, R.pend, us);
-    pintarResultados(); pintarCapas(); actualizarBotones(); guardarEnlace();
+    pintarResultados(); pintarCapas(); actualizarBotones(); guardar(); Marco.refrescar();
   }
 
   /* ------------------------------------------------------------ capas ráster */
@@ -400,7 +427,7 @@
     var R = est.res; if (!R) return;
     cacheCapas = {};
     document.querySelectorAll("#capas button").forEach(function (b) { b.disabled = (b.dataset.capa === "hansen" && !R.loss); });
-    $("ver-cambio").disabled = false;
+    $("ver-cambio").disabled = false; if (!mapa) return;
     mostrarCapa(est.capa);
     if (capaCambio) mapa.removeLayer(capaCambio);
     var cm = aMercator(rgbaMalla(R, "cambio"), R.m);
@@ -505,7 +532,7 @@
     cont.innerHTML = h;
     $("col-res").classList.add("con-res");
     graf.histograma($("histo"), d.ordenado, [{ x: d.umbral, clase: "s-umbral", etiqueta: "umbral " + fmt(d.umbral, 3) }, { x: d.estad.mediana, clase: "s-mediana", etiqueta: "mediana" }], { log: true, umbral: d.umbral, ejeX: "Δ " + par.indice.toUpperCase() + " (después − antes)" });
-    $("ir-exactitud").onclick = function (e) { e.preventDefault(); document.querySelector("[data-panel=exactitud]").click(); };
+    $("ir-exactitud").onclick = function (e) { e.preventDefault(); abrir("exactitud"); };
   }
 
   /* ------------------------------------------------------------ exportación */
@@ -590,17 +617,27 @@
   }
 
   /* ------------------------------------------------------------ enlace */
-  function guardarEnlace() {
+  var CLAVE = "cambios-sentinel-v1";
+  function textoEnlace() {
     var p = new URLSearchParams();
     if (est.zona && est.zona.type === "Polygon") p.set("z", est.zona.coordinates[0].map(function (c) { return c[0].toFixed(5) + "," + c[1].toFixed(5); }).join(";"));
     ["a-desde", "a-hasta", "b-desde", "b-hasta", "nubes-max", "max-pasadas"].concat(Object.keys(DEF)).forEach(function (id) {
       var e = $(id), v = e.type === "checkbox" ? (e.checked ? "1" : "0") : e.value;
       if (DEF[id] == null || String(DEF[id] === true ? "1" : DEF[id] === false ? "0" : DEF[id]) !== v) p.set(id, v);
     });
-    history.replaceState(null, "", "#" + p.toString());
+    return p.toString();
+  }
+  // Se guarda la zona, las fechas y los parámetros; las imágenes no.
+  function guardar() {
+    if (!est.listo) return;
+    try { if (est.zona || est.puesto.fechas) localStorage.setItem(CLAVE, JSON.stringify({ v: 2, t: textoEnlace(), z: est.zona && est.zona.type !== "Polygon" ? est.zona : null, puesto: est.puesto, ejemplo: est.ejemplo })); else localStorage.removeItem(CLAVE); } catch (e) { /* sin almacenamiento */ }
   }
   function leerEnlace() {
-    var p = new URLSearchParams(location.hash.slice(1)), par = {};
+    // Un enlace trae la zona y los parámetros en la dirección; si no, se usa lo guardado.
+    var texto = location.hash.indexOf("=") > 0 ? location.hash.slice(1) : "", g = null, par = {};
+    if (texto) history.replaceState(null, "", location.pathname + location.search + "#inicio");
+    else { try { g = JSON.parse(localStorage.getItem(CLAVE)); } catch (e) { g = null; } if (g && typeof g.t === "string") { texto = g.t; est.puesto = g.puesto || {}; } }
+    var p = new URLSearchParams(texto); if (!g && (p.has("a-desde") || p.has("b-desde"))) est.puesto.fechas = 1;
     ["a-desde", "a-hasta", "b-desde", "b-hasta", "nubes-max", "max-pasadas"].forEach(function (id) { if (p.has(id)) $(id).value = p.get(id); });
     Object.keys(DEF).forEach(function (id) { if (p.has(id)) par[id] = typeof DEF[id] === "boolean" ? p.get(id) === "1" : p.get(id); });
     ponerParametros(par);
@@ -609,14 +646,24 @@
         var an = p.get("z").split(";").map(function (s) { return s.split(",").map(Number); });
         fijarZona({ type: "Polygon", coordinates: [an] });
       } catch (e) { /* enlace dañado */ }
-    }
+    } else if (g && g.z) fijarZona(g.z);
+    if (g && g.ejemplo && EJEMPLOS[g.ejemplo]) est.ejemplo = g.ejemplo;
   }
   $("x-enlace").onclick = function () {
-    guardarEnlace();
-    (navigator.clipboard ? navigator.clipboard.writeText(location.href) : Promise.reject()).then(function () { aviso("Enlace copiado."); }, function () { aviso("Copia la dirección de la barra del navegador."); });
+    var url = location.origin + location.pathname + "#" + textoEnlace();
+    (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(function () { aviso("Enlace copiado."); }, function () { window.prompt("Copia el enlace:", url); });
   };
 
   leerEnlace();
   actualizarBotones();
-  window.CS.app = { estado: est, mapa: mapa, aMercator: aMercator, rgbaMalla: rgbaMalla, aviso: aviso };
+  $("i-borrar").onclick = function () {
+    est.cancelar = true; est.puesto = {}; est.ejemplo = null; ponerParametros(null); fechasIniciales(); $("z-ejemplo").value = ""; $("nubes-max").value = 80; $("max-pasadas").value = 6; fijarZona(null);
+    try { localStorage.removeItem(CLAVE); } catch (e) { /* sin almacenamiento */ } Marco.borrar(); aviso("Datos borrados.");
+  };
+  est.listo = true; guardar();
+  // Lo que usan las fichas y el informe.
+  window.CS.app = { estado: est, get mapa() { if (!mapa) crearMapa(); return mapa; }, abrirPanel: abrir, fijarZona: function (g) { fijarZona(g); }, AREA_MAX_KM2: AREA_MAX_KM2, parametros: leerParametros, conteos: conteos, haDe: haDe, redetectar: redetectar, ejemplo: function () { abrirEjemplo("yutzupino"); $("z-ejemplo").value = "yutzupino"; }, notaEjemplo: EJEMPLOS.yutzupino.nota,
+    fechas: function (v) { var ids = ["a-desde", "a-hasta", "b-desde", "b-hasta"]; if (v) { ids.forEach(function (id, i) { if (v[i]) $(id).value = v[i]; }); cambioFechas(); } return ids.map(function (id) { return $(id).value; }); },
+    poner: function (id, v) { $(id).value = v; $(id).dispatchEvent(new Event("change")); },
+    buscar: function () { $("buscar").click(); }, comparar: function () { $("calcular").click(); }, cancelar: function () { $("cancelar").click(); }, usar: function (P, i) { var p = est.escenas[P][i]; p.usar = !p.usar; pintarEscenas(); actualizarBotones(); }, aMercator: aMercator, rgbaMalla: rgbaMalla, aviso: aviso };
 })();

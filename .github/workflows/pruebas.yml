@@ -22,4 +22,6 @@ jobs:
         run: |
           node tests/pruebas.js
       - name: Página completa en Chrome
-        run: node tests/pagina.mjs
+        run: |
+          node tests/version.cjs
+          node tests/pagina.mjs

@@ -4,17 +4,23 @@ Herramienta web para detectar pérdida de vegetación entre dos periodos en una 
 
 Página: https://henryconteron.github.io/cambios-sentinel/
 
+## Fichas e informe
+
+El inicio tiene cinco fichas: la zona, las fechas, las imágenes, el cambio y la prueba. Cada una hace una pregunta y responde al momento, con un dibujo que sale de tus datos. El mapa se carga solo al abrir una sección completa. **Más detalle** abre la misma parte en las secciones completas, que siguen el mismo orden y colores, y **Menos detalle** regresa.
+
+El informe se arma con lo que haya, incluso un solo dato, y sale en PDF o como texto. El nombre del estudio, el sitio, el autor y las notas se guardan en el navegador y no van en los enlaces.
+
 ## Qué hace
 
 - **Zona**: rectángulo o polígono dibujado en el mapa, o un GeoJSON o KML (hasta 150 km²).
 - **Escenas**: busca en Earth Search (Element 84) las pasadas de cada periodo, prefiere la Colección 1 de ESA y deja una versión por tesela y fecha. Lee solo los bloques de los COG que tocan la zona.
 - **Nubes**: la clasificación de Sen2Cor más tres pruebas publicadas para los fallos típicos de la Amazonía: el índice de desplazamiento de nubes (Frantz et al., 2018) para no perder la arena de ríos y minas que Sen2Cor marca como nube, las pruebas de nube potencial de Fmask (Zhu y Woodcock, 2012) para los cúmulos que deja como vegetación, y una prueba multitemporal del azul (Hagolle et al., 2010) para la bruma. Luego, compuesto de mediana por periodo.
 - **Cambio**: diferencia de NDVI (o NBR) con umbral robusto (mediana − k·1.4826·MAD), de Otsu o fijo; solo cuenta lo que tenía vegetación antes (NDVI ≥ 0.5) y ya no la tiene después (NDVI < 0.5) o es agua nueva. Clases: suelo desnudo nuevo, en ladera (pendiente de AWS Terrain Tiles), agua nueva (MNDWI) y pérdida parcial. Unidad mínima de mapeo ajustable.
-- **Área e incertidumbre**: área real del píxel (con el factor de escala de UTM), sensibilidad al umbral y una pestaña para validar con una muestra aleatoria estratificada y estimar el área con intervalo de confianza según Olofsson et al. (2014).
+- **Área e incertidumbre**: área real del píxel (con el factor de escala de UTM), sensibilidad al umbral y una sección para validar con una muestra aleatoria estratificada y estimar el área con intervalo de confianza según Olofsson et al. (2014).
 - **Comparación** con Hansen et al. (Global Forest Change v1.12, pérdida por año).
 - **Exporta** los parches de cambio en GeoJSON (con el área de cada clase), un CSV con el resumen y los parámetros, una lámina PNG (antes, después, cambio, leyenda, escala y norte), el mapa de clases en GeoTIFF y un enlace con la zona y los parámetros.
 
-La pestaña **Metodología** tiene las ecuaciones, los supuestos, la verificación y las referencias con DOI.
+**Cómo se calcula** tiene las ecuaciones, los supuestos, la verificación y las referencias con DOI.
 
 ## Verificación
 
@@ -50,11 +56,14 @@ js/hansen.js          pérdida de bosque de Hansen et al.
 js/precision.js       muestreo estratificado y estimador de Olofsson et al. (2014)
 js/exportar.js        GeoJSON, CSV y GeoTIFF
 js/graficos.js        histograma
-js/exactitud.js       pestaña de validación con muestra
-js/metodologia.js     pestaña de metodología
+js/exactitud.js       validación con muestra (La prueba)
+js/metodologia.js     metodología
 js/app.js             interfaz y mapa
+js/fichas.js          preguntas, dibujos e informe
+js/marco.js           inicio, fichas e informe: piezas comunes con mis otras herramientas
 vendor/               Leaflet (BSD-2), proj4js (MIT), geotiff.js (MIT), KaTeX (MIT)
 tests/                pruebas
+vendor/letras/        Fredoka y Nunito Sans (SIL OFL 1.1)
 ```
 
 ## Datos y licencias
@@ -64,7 +73,8 @@ tests/                pruebas
 - Pérdida de bosque: Hansen et al. (2013), Global Forest Change 2000–2024 v1.12, CC BY 4.0.
 - Relieve: AWS Terrain Tiles (Tilezen), en tierra derivado de SRTM.
 - Mapas base: Esri World Imagery, OpenStreetMap y OpenTopoMap, con sus atribuciones.
+- Las letras Fredoka y Nunito Sans van en `vendor/letras/` con su licencia SIL OFL 1.1.
 
 ## Citar y cambios
 
-Los datos para citar están en [CITATION.cff](CITATION.cff) (GitHub los muestra en «Cite this repository») y los cambios, en [CHANGELOG.md](CHANGELOG.md). Cada cambio corre las pruebas de cálculo y `node tests/pagina.mjs`, que abre la página en Chrome y recorre todas las pestañas (necesita Node 22, sin instalar nada más).
+Los datos para citar están en [CITATION.cff](CITATION.cff) (GitHub los muestra en «Cite this repository») y los cambios, en [CHANGELOG.md](CHANGELOG.md). Cada cambio corre las pruebas de cálculo y `node tests/pagina.mjs`, que abre la página en Chrome y recorre pestañas, fichas e informe. Los `.js` y `.css` se piden con `?v=` y una huella de su contenido: después de cambiarlos, `node tests/version.cjs --poner` (necesita Node 22, sin instalar nada más).

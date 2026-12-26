@@ -51,7 +51,7 @@ ws.onmessage = ({ data }) => {
 const pedir = (method, params = {}, sessionId) => new Promise((ok, mal) => { espera.set(++numero, [ok, mal]); ws.send(JSON.stringify({ id: numero, method, params, sessionId })); });
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const fallos = []; let pestanas = 0;
+const fallos = []; let pestanas = 0, fichas = 0;
 async function revisar(nombre, ancho, alto, movil) {
   const { targetId } = await pedir("Target.createTarget", { url: "about:blank" });
   const { sessionId: s } = await pedir("Target.attachToTarget", { targetId, flatten: true });
@@ -74,6 +74,7 @@ async function revisar(nombre, ancho, alto, movil) {
   await pausa(1500);
   const sobra = () => evaluar("document.documentElement.scrollWidth - document.documentElement.clientWidth");
   if (!(await evaluar("document.title"))) fallos.push(nombre + ": la página no tiene título");
+  await evaluar("Marco.config().abrirPanel(Marco.config().paneles[0]), 1"); await pausa(300);
   const botones = "[...document.querySelectorAll('[role=tab], .pestanas button')]", n = await evaluar(botones + ".length");
   for (let i = -1; i < n; i++) {
     let cual = "inicio";
@@ -81,16 +82,58 @@ async function revisar(nombre, ancho, alto, movil) {
     const x = await sobra();
     if (x > 1) fallos.push(`${nombre}: «${cual}» se sale ${x} px de la pantalla`);
   }
+  // Inicio, fichas e informe: vacío, con el ejemplo y en una segunda visita con lo guardado.
+  const lista = await evaluar("Marco.config().orden"), nombres = await evaluar("Marco.config().orden.map((k) => Marco.config().fichas[k].nombre)");
+  const recorrer = async (caso) => {
+    for (const v of ["inicio", ...lista, "informe"]) {
+      await evaluar(v === "inicio" ? "Marco.irA('inicio', 'inicio'), 1" : `Marco.abrir('${v}'), 1`); await pausa(80);
+      for (let i = 0; i < 150 && (await evaluar("/Calculando|Ajustando/.test(document.querySelector('main').innerText)")); i++) await pausa(200);
+      fichas++;
+      const x = await sobra(), malo = await evaluar("(document.querySelector('main').innerText.match(/NaN|undefined|Infinity|\\bnull\\b|\\[object/) || [''])[0]");
+      if (x > 1) fallos.push(`${nombre}: ${v} (${caso}) se sale ${x} px de la pantalla`);
+      if (malo) fallos.push(`${nombre}: ${v} (${caso}) muestra «${malo}»`);
+      if (v !== "inicio" && v !== "informe" && !(await evaluar("!!document.querySelector('.f-corte svg') && document.querySelector('.f-valor, .f-filas') !== null"))) fallos.push(`${nombre}: ${v} (${caso}) sin dibujo o sin respuesta`);
+    }
+  };
+  const abrirBase = async () => { await pedir("Page.navigate", { url: "about:blank" }, s); await pausa(100); await pedir("Page.navigate", { url: base }, s); for (let i = 0; i < 100 && !(await evaluar("document.readyState === 'complete' && !!window.Marco && !!Marco.config()")); i++) await pausa(100); await pausa(400); };
+  await abrirBase(); await evaluar("localStorage.clear(), 1");
+  await abrirBase();
+  await recorrer("vacío");
+  if (await evaluar("Marco.config().hayDatos()")) fallos.push(nombre + ": sin tocar nada ya hay datos");
+  if (!(await evaluar("document.getElementById('m-pdf').disabled"))) fallos.push(nombre + ": deja guardar un informe vacío");
+  // Las secciones completas van en el mismo orden y con el mismo nombre que las fichas.
+  const pest = await evaluar("[...document.querySelectorAll('.pestanas [data-panel]')].map((b) => b.textContent.trim())");
+  if (JSON.stringify(pest.slice(0, nombres.length)) !== JSON.stringify(nombres)) fallos.push(`${nombre}: orden distinto, ${pest} y ${nombres}`);
+  await evaluar("Marco.irA('inicio', 'inicio'), document.querySelector('[data-hacer=ejemplo]').click(), 1"); await pausa(900);
+  await recorrer("ejemplo");
+  for (const k of lista) {
+    await evaluar(`Marco.abrir('${k}'), document.querySelector('.f-mas [data-detalle]').click(), 1`); await pausa(120);
+    if ((await evaluar("(document.querySelector('.panel.activo .banda-nombre') || {}).textContent")) !== nombres[lista.indexOf(k)]) fallos.push(`${nombre}: «Más detalle» de ${k} abre otra sección`);
+    const x = await sobra(); if (x > 1) fallos.push(`${nombre}: detalle de ${k} se sale ${x} px`);
+    await evaluar("document.querySelector('.panel.activo [data-menos]').click(), 1"); await pausa(60);
+    if ((await evaluar("location.hash")) !== "#ficha-" + k) fallos.push(`${nombre}: «Menos detalle» de ${k} no regresa`);
+  }
+  await evaluar(`document.getElementById('e-nombre').value = "<img src=x onerror=window.mal=1>'\\"&", document.getElementById('e-nombre').dispatchEvent(new Event('input', { bubbles: true })), Marco.abrir('informe'), 1`); await pausa(500);
+  if (await evaluar("window.mal === 1 || !!document.querySelector('.hoja img')")) fallos.push(nombre + ": el nombre del estudio se ejecuta como código");
+  const antes = await evaluar("Marco.config().datos.map((k) => Marco.config().fichas[k].estado().hay).join()"), texto = await evaluar("Marco.comoTexto()");
+  if (/undefined|NaN|\[object|<\/?[a-z]+[ >]/.test(texto.replace(/<img[^\n]*/g, ""))) fallos.push(nombre + ": el texto copiado tiene restos: " + texto.match(/.{0,30}(undefined|NaN|\[object|<\/?[a-z]+[ >]).{0,30}/)[0]);
+  if (await evaluar("Marco.config().ejemplo.guarda !== false")) {
+    await abrirBase();
+    if ((await evaluar("Marco.config().datos.map((k) => Marco.config().fichas[k].estado().hay).join()")) !== antes) fallos.push(nombre + ": la segunda visita no recupera los datos");
+    if (!(await evaluar("document.querySelectorAll('.ficha').length"))) fallos.push(nombre + ": la segunda visita sale sin fichas");
+  }
   oyentes.splice(oyentes.indexOf(oir), 1);
   await pedir("Target.closeTarget", { targetId });
 }
 try {
   await revisar("escritorio", 1366, 850, false);
   await revisar("celular", 360, 740, true);
+  await revisar("celular pequeño", 320, 568, true);
+  await revisar("celular acostado", 740, 360, true);
 } catch (e) { fallos.push(e.message); }
 ws.close(); proceso.kill(); servidor.close(); servidor.closeAllConnections();
 await new Promise((ok) => { if (proceso.exitCode !== null) ok(); else { proceso.on("exit", ok); setTimeout(ok, 3000).unref(); } });
 await rm(perfil, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
 [...new Set(fallos)].forEach((f) => console.log("FALLA " + f));
-console.log(fallos.length ? fallos.length + " fallos" : `Página OK: ${pestanas} pestañas revisadas en escritorio y celular`);
+console.log(fallos.length ? fallos.length + " fallos" : `Página OK: ${pestanas} pestañas y ${fichas} vistas de fichas e informe, en escritorio y celular`);
 process.exit(fallos.length ? 1 : 0);

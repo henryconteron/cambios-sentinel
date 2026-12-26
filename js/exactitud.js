@@ -26,7 +26,7 @@
   function mostrar() {
     $("ex-vacio").classList.toggle("oculto", !!R);
     $("ex-diseno").classList.toggle("oculto", !R);
-    if (!R || !R.det) return;
+    if (!R || !R.det) { muestra = null; pintarRevision(); pintarResultado(); return; }
     clave = claveResultado();
     var guardada = null;
     try { guardada = JSON.parse(localStorage.getItem(clave) || "null"); } catch (e) { guardada = null; }
@@ -47,7 +47,8 @@
   }
   ["ex-ua0", "ex-ua1", "ex-se", "ex-min"].forEach(function (id) { $(id).oninput = function () { if (R) actualizarTamano(); }; });
 
-  $("ex-generar").onclick = function () {
+  $("ex-generar").onclick = generar;
+  function generar() {
     if (muestra && muestra.puntos.some(function (p) { return p.ref != null; }) && !confirm("Ya hay respuestas en la muestra actual. ¿Empezar otra muestra?")) return;
     var e = estratos(), rep = actualizarTamano();
     var semilla = Math.floor(Math.random() * 1e9);
@@ -57,7 +58,7 @@
       return { i: p.indice, e: p.estrato, lon: ll[0], lat: ll[1], ref: null };
     }) };
     pos = 0; guardar(); pintarRevision(); pintarResultado();
-  };
+  }
 
   function guardar() { try { localStorage.setItem(clave, JSON.stringify(muestra)); } catch (e) { /* sin espacio */ } }
   function primeraPendiente() { if (!muestra) return 0; for (var k = 0; k < muestra.puntos.length; k++) if (muestra.puntos[k].ref == null) return k; return Math.max(0, muestra.puntos.length - 1); }
@@ -92,17 +93,18 @@
     document.querySelectorAll(".ex-respuestas button").forEach(function (b) { b.classList.toggle("elegida", p.ref != null && +b.dataset.ref === p.ref); });
   }
   document.querySelectorAll(".ex-respuestas button").forEach(function (b) {
-    b.onclick = function () {
-      muestra.puntos[pos].ref = +b.dataset.ref; guardar();
-      if (pos < muestra.puntos.length - 1) pos++;
-      pintarRevision(); pintarResultado();
-    };
+    b.onclick = function () { responder(+b.dataset.ref); };
   });
+  function responder(ref) {
+    muestra.puntos[pos].ref = ref; guardar();
+    if (pos < muestra.puntos.length - 1) pos++;
+    pintarRevision(); pintarResultado();
+  }
   $("ex-anterior").onclick = function () { if (pos > 0) { pos--; pintarRevision(); } };
   $("ex-siguiente").onclick = function () { if (muestra && pos < muestra.puntos.length - 1) { pos++; pintarRevision(); } };
   $("ex-irmapa").onclick = function () {
     var p = muestra.puntos[pos];
-    document.querySelector("[data-panel=herramienta]").click();
+    CS.app.abrirPanel("cambio");
     setTimeout(function () { CS.app.mapa.setView([p.lat, p.lon], 17); L.popup().setLatLng([p.lat, p.lon]).setContent("Punto " + (pos + 1) + " de la muestra").openOn(CS.app.mapa); }, 80);
   };
   document.addEventListener("keydown", function (e) {
@@ -138,15 +140,21 @@
     ev.target.value = "";
   };
 
-  function pintarResultado() {
-    var cont = $("ex-resultado");
-    if (!muestra || !muestra.puntos.length) { cont.innerHTML = ""; return; }
+  // Área y exactitudes con su intervalo; sin resultado si faltan respuestas.
+  function estimacion() {
     var n = [[0, 0], [0, 0]], dudosos = 0;
     muestra.puntos.forEach(function (p) { if (p.ref === 0 || p.ref === 1) n[p.e][p.ref]++; else if (p.ref === -1) dudosos++; });
     var ni = [n[0][0] + n[0][1], n[1][0] + n[1][1]];
-    if (ni[0] < 2 || ni[1] < 2) { cont.innerHTML = "<p class='nota'>Responde al menos dos puntos de cada estrato para ver la estimación.</p>"; return; }
+    if (ni[0] < 2 || ni[1] < 2) return null;
     var a = areasPx(estratos()), ha = R.m.areaPixelReal / 1e4;
     var A = [a[0] * ha, a[1] * ha], r = P.estimar(n, A), I = P.intervalos(n, A);
+    return { n: n, dudosos: dudosos, a: a, ha: ha, A: A, r: r, I: I };
+  }
+  function pintarResultado() {
+    var cont = $("ex-resultado");
+    if (!muestra || !muestra.puntos.length) { cont.innerHTML = ""; return; }
+    var E = estimacion(); if (!E) { cont.innerHTML = "<p class='nota'>Responde al menos dos puntos de cada estrato para ver la estimación.</p>"; return; }
+    var n = E.n, dudosos = E.dudosos, a = E.a, ha = E.ha, A = E.A, r = E.r, I = E.I;
     var de = function (v, d) { return "<br><small>" + fmt(v[0], d) + " a " + fmt(v[1], d) + "</small>"; };
     var h = "<h3>Estimación con la muestra</h3><div class='cifras'><div class='cifra grande'><span>Área de cambio estimada</span><b>" + fmt(r.area[1], 1) + " ha</b><small>IC 95 %: de " + fmt(I.area[1][0], 0) + " a " + fmt(I.area[1][1], 0) + " ha. El mapa cuenta " + fmt(a[1] * ha, 1) + " ha</small></div></div>";
     h += "<table class='tabla'><thead><tr><th>Mapa \\ referencia</th><th class='num'>Sin pérdida</th><th class='num'>Pérdida</th><th class='num'>Exactitud del usuario</th></tr></thead><tbody>" +
@@ -157,5 +165,11 @@
     cont.innerHTML = h;
   }
 
-  window.CS.exactitud = { nuevoResultado: nuevoResultado, mostrar: mostrar };
+  window.CS.exactitud = {
+    nuevoResultado: nuevoResultado, mostrar: mostrar, generar: generar, responder: responder,
+    // Para la ficha: cuántos puntos van, cuál toca y la estimación si ya alcanza.
+    estado: function () { if (!R || !muestra || !muestra.puntos.length) return null; return { n: muestra.puntos.length, pos: pos, hechos: muestra.puntos.filter(function (q) { return q.ref != null; }).length, punto: muestra.puntos[pos], est: estimacion() }; },
+    ir: function (d) { if (!muestra) return; pos = Math.max(0, Math.min(muestra.puntos.length - 1, pos + d)); pintarRevision(); },
+    imagen: function (tipo) { var c = document.createElement("canvas"); c.width = c.height = 310; chip(c, tipo, muestra.puntos[pos].i); return c.toDataURL(); }
+  };
 })();

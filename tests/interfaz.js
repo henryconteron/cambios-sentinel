@@ -47,9 +47,12 @@ let ok = 0; const bien = (c, m) => { assert.ok(c, m); ok++; console.log("  ✓ "
   await cdp.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: descargas });
 
   await pg.goto(URL, { waitUntil: "load" });
+  const panel = p => pg.evaluate(k => window.CS.app.abrirPanel(k), p);
+  await panel("zona");
   await pg.select("#z-ejemplo", "yutzupino");
   await espera(300);
   bien(await pg.$eval("#z-info", e => /km²/.test(e.textContent)), "el ejemplo fija la zona y muestra su área");
+  await panel("imagenes");
   await pg.click("#buscar");
   await pg.waitForFunction(() => document.querySelectorAll("#escenas tbody tr").length > 0, { timeout: 30000 }).catch(async e => { console.log("estado:", await pg.$eval("#nota-estado", x => x.textContent), errores); throw e; });
   const filas = await pg.$$eval("#escenas tbody tr", t => t.length);
@@ -71,6 +74,7 @@ let ok = 0; const bien = (c, m) => { assert.ok(c, m); ok++; console.log("  ✓ "
   bien(res.clases[4] > 0 && res.clases[2] > 0, "hay suelo desnudo nuevo y agua nueva");
   bien(res.hansen && res.pend, "leyó Hansen y la pendiente");
   bien(res.epsg === 32717, "malla en la zona UTM de las escenas (" + res.epsg + ")");
+  await panel("cambio"); await espera(500);
   for (const capa of ["antes", "falso", "delta", "hansen", "obs", "despues"]) {
     await pg.click(`#capas [data-capa='${capa}']`); await espera(150);
   }
@@ -91,7 +95,6 @@ let ok = 0; const bien = (c, m) => { assert.ok(c, m); ok++; console.log("  ✓ "
   bien(Math.abs(sumaHa - res.total) < 0.01 * res.total + 0.01, "el GeoJSON suma el mismo área que el mapa (" + sumaHa.toFixed(2) + " ha)");
   if (CAP) fs.copyFileSync(path.join(descargas, arch.find(f => f.endsWith(".png"))), path.join(CAP, "lamina.png"));
   // cambiar parámetros recalcula sin descargar
-  await pg.evaluate(() => { document.getElementById("d-parametros").open = true; });
   await pg.$eval("#p-k", e => { e.value = "4"; e.dispatchEvent(new Event("change")); });
   await espera(500);
   const total4 = await pg.evaluate(() => { const R = window.CS.app.estado.res; let c = 0; for (const v of R.det.clase) if (v >= 1 && v <= 4) c++; return c * R.m.areaPixelReal / 1e4; });
@@ -99,7 +102,7 @@ let ok = 0; const bien = (c, m) => { assert.ok(c, m); ok++; console.log("  ✓ "
   await pg.$eval("#p-k", e => { e.value = "3"; e.dispatchEvent(new Event("change")); });
   await espera(300);
   // validación con muestra
-  await pg.click("[data-panel=exactitud]");
+  await panel("exactitud");
   await espera(200);
   await pg.click("#ex-generar");
   await espera(300);
@@ -109,12 +112,12 @@ let ok = 0; const bien = (c, m) => { assert.ok(c, m); ok++; console.log("  ✓ "
   bien(await pg.$eval("#ex-contador", e => /revisados 8/.test(e.textContent)), "registra las respuestas");
   if (CAP) await pg.screenshot({ path: path.join(CAP, "exactitud.png"), fullPage: true });
   // metodología
-  await pg.click("[data-panel=metodologia]");
+  await panel("metodologia");
   await espera(400);
   bien(await pg.$$eval("#metodologia-texto .katex", k => k.length) > 10, "la metodología muestra las ecuaciones");
   bien(await pg.$$eval("#metodologia-texto .katex-error", k => k.length) === 0, "sin errores de KaTeX");
   // celular
-  await pg.click("[data-panel=herramienta]");
+  await panel("cambio");
   await pg.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await espera(500);
   const desborde = await pg.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
