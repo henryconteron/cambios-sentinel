@@ -33,6 +33,7 @@ const chrome = candidatos.find((c) => c && existsSync(c));
 if (!chrome) { console.error("No encontré Chrome. Indica su ruta en la variable CHROME."); process.exit(2); }
 const perfil = await mkdtemp(join(tmpdir(), "pagina-"));
 const proceso = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0",
+  "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost", // sin internet: el resultado no depende de qué responda cada servicio hoy
   "--user-data-dir=" + perfil, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 const direccion = await new Promise((ok, mal) => {
   let texto = "";

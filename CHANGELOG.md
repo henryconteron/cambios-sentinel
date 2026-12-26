@@ -2,6 +2,10 @@
 
 Lo más reciente va primero. En negrita, lo que puede cambiar un resultado anterior.
 
+## 2026-12-26
+
+- El dibujo de Las imágenes muestra primero las fechas que se comparan. Antes enseñaba las ocho primeras y podía dejar fuera algunas de las usadas. El cálculo no cambia.
+
 ## 2026-12-25
 
 - Inicio con cinco fichas (la zona, las fechas, las imágenes, el cambio y la prueba), cada una con un dibujo que sale de los datos. Las secciones completas siguen el mismo orden y color.
