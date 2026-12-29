@@ -87,8 +87,12 @@ let ok = 0; const bien = (c, m) => { assert.ok(c, m); ok++; console.log("  ✓ "
   // exportes
   await pg.evaluate(() => { document.querySelector("details.menu-informe").open = true; });
   for (const id of ["x-geojson", "x-csv", "x-png", "x-tif"]) { await pg.evaluate(i => document.getElementById(i).click(), id); await espera(400); }
-  await espera(1500);
-  const arch = fs.readdirSync(descargas);
+  // Chromium puede conservar .crdownload hasta después de que termine la escritura.
+  let arch = fs.readdirSync(descargas);
+  for (let intento = 0; intento < 300 && ![".geojson", ".csv", ".png", ".tif"].every(ext => arch.some(f => f.endsWith(ext))); intento++) {
+    await espera(100);
+    arch = fs.readdirSync(descargas);
+  }
   bien(arch.some(f => f.endsWith(".geojson")) && arch.some(f => f.endsWith(".csv")) && arch.some(f => f.endsWith(".png")) && arch.some(f => f.endsWith(".tif")), "exporta GeoJSON, CSV, PNG y GeoTIFF (" + arch.join(", ") + ")");
   const gj = JSON.parse(fs.readFileSync(path.join(descargas, arch.find(f => f.endsWith(".geojson"))), "utf8"));
   const sumaHa = gj.features.reduce((s, f) => s + f.properties.area_ha, 0);

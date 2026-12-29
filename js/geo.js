@@ -29,7 +29,7 @@
 
   /* Factor de escala puntual de la proyección transversa de Mercator (UTM) a una distancia E
    * del meridiano central. k = k0 (1 + E²/(2 k0² R²) + E⁴/(24 k0⁴ R⁴)), con R el radio medio
-   * (Snyder, 1987, ec. 8-11 simplificada para φ≈0; error < 1e-6 dentro de la zona). */
+   * (aproximación esférica cerca del ecuador, no una escala elipsoidal exacta). */
   function factorEscalaUTM(x) {
     var k0 = 0.9996, R = 6371008.8, E = x - 500000;
     var q = E * E / (k0 * k0 * R * R);
@@ -73,18 +73,73 @@
     if (!geom) throw new Error("Geometría vacía");
     if (geom.type === "Feature") return poligonosDeGeoJSON(geom.geometry);
     if (geom.type === "FeatureCollection") {
+      if (!Array.isArray(geom.features) || !geom.features.length) throw new Error("La colección no tiene polígonos.");
       var todos = [];
       geom.features.forEach(function (f) { todos = todos.concat(poligonosDeGeoJSON(f.geometry)); });
       return todos;
     }
     var polis = geom.type === "Polygon" ? [geom.coordinates] : geom.type === "MultiPolygon" ? geom.coordinates : null;
     if (!polis) throw new Error("La zona debe ser un polígono (tipo " + geom.type + " no sirve)");
+    if (!Array.isArray(polis) || !polis.length) throw new Error("Geometría vacía.");
     return polis.map(function (p) {
-      return p.map(function (an) {
-        var a = an.map(function (c) { return [c[0], c[1]]; });
+      if (!Array.isArray(p) || !p.length) throw new Error("Falta el contorno exterior.");
+      var anillos = p.map(function (an) {
+        if (!Array.isArray(an)) throw new Error("Contorno ilegible.");
+        var a = an.map(function (c) {
+          if (!Array.isArray(c) || !Number.isFinite(c[0]) || !Number.isFinite(c[1]) ||
+              Math.abs(c[0]) > 180 || c[1] < -80 || c[1] > 84) throw new Error("Revisa la longitud y latitud en grados WGS84 (UTM entre 80° S y 84° N).");
+          return [c[0], c[1]];
+        });
         var f = a[0], l = a[a.length - 1];
         if (a.length > 1 && f[0] === l[0] && f[1] === l[1]) a.pop();
+        if (a.length < 3 || !areaAnillo(a)) throw new Error("El contorno no encierra área. Revisa los vértices.");
+        comprobarCruces(a, a);
         return a;
+      });
+      for (var i = 1; i < anillos.length; i++) {
+        var punto = anillos[i][0];
+        if (!puntoEnPoligono(punto[0], punto[1], [anillos[0]])) throw new Error("Hay un hueco fuera del contorno.");
+        for (var j = 0; j < i; j++) {
+          comprobarCruces(anillos[i], anillos[j]);
+          if (j && (puntoEnPoligono(punto[0], punto[1], [anillos[j]]) ||
+            puntoEnPoligono(anillos[j][0][0], anillos[j][0][1], [anillos[i]]))) throw new Error("Hay huecos superpuestos.");
+        }
+      }
+      return anillos;
+    });
+  }
+
+  function comprobarCruces(a, b) {
+    function lado(u, v, w) { return (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0]); }
+    function tramos(an) {
+      return an.map(function (u, i) {
+        var v = an[(i + 1) % an.length];
+        return { an: an, i: i, u: u, v: v, x: Math.min(u[0], v[0]), fin: Math.max(u[0], v[0]), y: Math.min(u[1], v[1]), alto: Math.max(u[1], v[1]) };
+      });
+    }
+    var t = tramos(a).concat(a === b ? [] : tramos(b)).sort(function (s, r) { return s.x - r.x; });
+    for (var i = 0; i < t.length; i++) {
+      var s = t[i];
+      for (var j = i + 1; j < t.length && t[j].x <= s.fin; j++) {
+        var r = t[j], d = Math.abs(r.i - s.i);
+        if (r.an === s.an && (a !== b || d === 1 || d === a.length - 1)) continue;
+        if (r.y > s.alto || s.y > r.alto) continue;
+        if (lado(s.u, s.v, r.u) * lado(s.u, s.v, r.v) <= 0 && lado(r.u, r.v, s.u) * lado(r.u, r.v, s.v) <= 0)
+          throw new Error("El contorno se cruza o se toca. Revisa los vértices.");
+      }
+    }
+  }
+
+  // Un control contenido en un hueco sí está fuera del área de estudio.
+  function separarReferencia(zona, referencia) {
+    var a = poligonosDeGeoJSON(zona), b = poligonosDeGeoJSON(referencia);
+    a.forEach(function (p) {
+      b.forEach(function (q) {
+        try {
+          p.forEach(function (u) { q.forEach(function (v) { comprobarCruces(u, v); }); });
+        } catch (e) { throw new Error("La referencia debe estar separada de la zona, sin tocar sus bordes."); }
+        if (puntoEnPoligono(p[0][0][0], p[0][0][1], q) || puntoEnPoligono(q[0][0][0], q[0][0][1], p))
+          throw new Error("La referencia y la zona de estudio se superponen.");
       });
     });
   }
@@ -118,10 +173,12 @@
     var x0 = Math.floor(minx / alin) * alin, y0 = Math.ceil(maxy / alin) * alin;
     var x1 = Math.ceil(maxx / alin) * alin, y1 = Math.floor(miny / alin) * alin;
     var w = Math.round((x1 - x0) / res), h = Math.round((y0 - y1) / res);
+    if (!(w > 0 && h > 0) || w * h > 4000000) throw new Error("La extensión de la malla es inválida o supera cuatro millones de píxeles. Divide la zona.");
     var malla = { epsg: epsg, x0: x0, y0: y0, res: res, w: w, h: h, poligonos: polisXY, cajaGeo: caja };
     malla.mascara = mascaraDeZona(malla);
     var n = 0; for (var i = 0; i < malla.mascara.length; i++) n += malla.mascara[i];
     malla.pixelesZona = n;
+    if (!n) throw new Error("La zona no contiene centros de píxeles. Amplíala.");
     malla.k = factorEscalaUTM(x0 + w * res / 2);
     malla.areaPixelReal = res * res / (malla.k * malla.k); // m² sobre el elipsoide
     return malla;
@@ -130,8 +187,8 @@
   function mascaraDeZona(m) {
     var mask = new Uint8Array(m.w * m.h);
     // por filas: cruces del borde con la línea central de cada fila (par-impar)
-    var anillos = [];
-    m.poligonos.forEach(function (p) { p.forEach(function (an) { anillos.push(an); }); });
+    // Paridad solo entre los anillos de un polígono. Los polígonos se unen.
+    m.poligonos.forEach(function (anillos) {
     for (var j = 0; j < m.h; j++) {
       var y = m.y0 - (j + 0.5) * m.res, xs = [];
       anillos.forEach(function (an) {
@@ -147,6 +204,7 @@
         for (var c = c0; c <= c1; c++) mask[j * m.w + c] = 1;
       }
     }
+    });
     return mask;
   }
 
@@ -183,7 +241,7 @@
     zonaUTM: zonaUTM, epsgUTM: epsgUTM, esUTM: esUTM, definicion: definicion,
     aProyectado: aProyectado, aGeografico: aGeografico, factorEscalaUTM: factorEscalaUTM,
     areaAnillo: areaAnillo, puntoEnPoligono: puntoEnPoligono, densificar: densificar,
-    poligonosDeGeoJSON: poligonosDeGeoJSON, cajaGeografica: cajaGeografica,
+    separarReferencia: separarReferencia, poligonosDeGeoJSON: poligonosDeGeoJSON, cajaGeografica: cajaGeografica,
     mallaDeZona: mallaDeZona, mascaraDeZona: mascaraDeZona, centroPixel: centroPixel,
     pixelAGeo: pixelAGeo, reticula: reticula
   };

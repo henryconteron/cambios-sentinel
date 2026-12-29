@@ -59,7 +59,7 @@
     var y0 = a0 - 2000, y1 = a1 - 2000;
     for (var i = 0; i < clase.length; i++) {
       if (!zona[i] || clase[i] === 255) continue;
-      var mp = clase[i] >= 1 && clase[i] <= 4, hs = loss[i] >= y0 && loss[i] <= y1;
+      var mp = clase[i] >= 1 && clase[i] <= 4, hs = loss[i] > 0 && loss[i] <= ANIO_MAX - 2000 && loss[i] >= y0 && loss[i] <= y1;
       if (mp && hs) t.ambos++; else if (mp) t.soloMapa++; else if (hs) t.soloHansen++; else t.ninguno++;
     }
     var n = t.ambos + t.soloMapa + t.soloHansen + t.ninguno;

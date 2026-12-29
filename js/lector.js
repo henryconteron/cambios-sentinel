@@ -103,27 +103,31 @@
    * de superficie × 10 000 en Int16 (con el offset de cada ítem ya aplicado; SIN_DATO = −32768) y la
    * capa SCL como Uint8 (0 = sin dato). Si la zona cruza dos teselas, el primer valor válido gana. */
   async function leerPasada(itemsDelDia, m, claves, alAvanzar) {
-    var n = m.w * m.h, salida = {};
+    var n = m.w * m.h, salida = {}, cubierto = new Uint8Array(n);
     for (var k = 0; k < claves.length; k++) {
-      var clave = claves[k];
-      var esSCL = clave === "scl";
-      var arr = esSCL ? new Uint8Array(n) : new Int16Array(n).fill(SIN_DATO);
-      for (var t = 0; t < itemsDelDia.length; t++) {
+      salida[claves[k]] = claves[k] === "scl" ? new Uint8Array(n) : new Int16Array(n).fill(SIN_DATO);
+    }
+    // Elegir la misma tesela para todas las bandas y SCL del píxel.
+    for (var t = 0; t < itemsDelDia.length; t++) {
+      var valido = new Uint8Array(n).fill(1);
+      for (var u = 0; u < claves.length; u++) {
+        var clave = claves[u], arr = salida[clave];
         var rec = itemsDelDia[t].recursos[clave];
-        var dn = await leerEnMalla(rec.href, m);
         var nd = rec.nodata != null ? rec.nodata : 0;
-        if (esSCL) { for (var i = 0; i < n; i++) if (arr[i] === 0 && dn[i] !== nd) arr[i] = dn[i]; }
-        else {
-          var esc = rec.escala * 10000, off = rec.offset * 10000;
-          for (var j = 0; j < n; j++) {
-            if (arr[j] !== SIN_DATO || dn[j] === nd) continue;
-            var v = Math.round(dn[j] * esc + off);
-            arr[j] = v < -32767 ? -32767 : v > 32767 ? 32767 : v;
-          }
+        var dn = await leerEnMalla(rec.href, m, { relleno: nd });
+        var esc = rec.escala * 10000, off = rec.offset * 10000;
+        for (var j = 0; j < n; j++) {
+          if (cubierto[j] || !valido[j]) continue;
+          if (dn[j] === nd) { valido[j] = 0; continue; }
+          var v = Math.round(dn[j] * esc + off);
+          arr[j] = clave === "scl" ? dn[j] : Math.max(-32767, Math.min(32767, v));
         }
         if (alAvanzar) alAvanzar(clave, t);
       }
-      salida[clave] = arr;
+      for (var i = 0; i < n; i++) {
+        if (valido[i]) cubierto[i] = 1;
+        else for (var b = 0; b < claves.length; b++) salida[claves[b]][i] = claves[b] === "scl" ? 0 : SIN_DATO;
+      }
     }
     return salida;
   }

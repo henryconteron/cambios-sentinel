@@ -56,7 +56,9 @@
     return filas.map(function (f) {
       return f.map(function (v) {
         var s = v == null ? "" : String(v);
-        return /[",;\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+        if (typeof v === "string" && /^[\s\u0000-\u001f]*[=+@\-＝＋＠－]/.test(s) &&
+            !/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(s)) s = "'" + s;
+        return /[",;\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
       }).join(",");
     }).join("\n") + "\n";
   }

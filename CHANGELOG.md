@@ -2,6 +2,20 @@
 
 Lo más reciente va primero. En negrita, lo que puede cambiar un resultado anterior.
 
+## Sin publicar
+
+- **El tamaño mínimo de parche se cumple de verdad.** Antes entraban parches un poco menores que el anunciado. En el ejemplo de Yutzupino el área pasa de 60.30 a 59.70 ha, porque dos parches medían 0.2993 ha y el mínimo es 0.3 ha.
+- **El CSV ya no suma como «sin datos» la superficie que queda fuera de tu zona.** En Yutzupino daba 125.6 ha y son 37.4 ha.
+- **Cada píxel usa todas sus bandas de la misma imagen.** Donde la zona cruza dos teselas podían mezclarse.
+- Referencia estable, opcional. Si cambió casi toda tu zona, puedes elegir aparte un terreno que no cambió para fijar el corte. La página avisa cuando hace falta.
+- Una zona con contornos que se cruzan, huecos mal puestos o coordenadas fuera de rango se rechaza y se conserva la anterior.
+- El enlace incluye las zonas de varios polígonos y la referencia. Antes las omitía.
+- Al abrir un enlace, tu zona guardada queda intacta.
+- La muestra de revisión se comprueba punto por punto al abrir un CSV. Una muestra de otro mapa se rechaza.
+- Se avisa cuando el catálogo entrega escenas incompletas o el periodo pasa del último año de Hansen.
+- El área se escribe con dos decimales y como posible pérdida. Cada parche es una hipótesis que hay que revisar.
+- Con las mismas imágenes completas, el corte y las clases son los mismos que antes.
+
 ## 2026-12-26
 
 - El dibujo de Las imágenes muestra primero las fechas que se comparan. Antes enseñaba las ocho primeras y podía dejar fuera algunas de las usadas. El cálculo no cambia.

@@ -21,6 +21,8 @@ jobs:
       - name: Cálculo
         run: |
           node tests/pruebas.js
+          node tests/referencia.cjs
+          node tests/regresion.cjs
       - name: Página completa en Chrome
         run: |
           node tests/version.cjs

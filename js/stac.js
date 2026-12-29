@@ -28,8 +28,10 @@
     var rec = {};
     Object.keys(BANDAS).concat(Object.keys(EXTRA)).forEach(function (k) {
       var a = it.assets && it.assets[k];
-      if (!a) return;
+      if (!a || typeof a.href !== "string" || !a.href.trim()) return;
       var rb = (a["raster:bands"] && a["raster:bands"][0]) || {};
+      if ((rb.scale != null && (!Number.isFinite(rb.scale) || rb.scale <= 0)) ||
+          (rb.offset != null && !Number.isFinite(rb.offset)) || (rb.nodata != null && !Number.isFinite(rb.nodata))) return;
       rec[k] = {
         href: a.href,
         escala: rb.scale != null ? rb.scale : (k === "scl" ? 1 : 0.0001),
@@ -53,7 +55,10 @@
       secuencia: p["s2:sequence"] != null ? parseInt(p["s2:sequence"], 10) : 0,
       geometria: it.geometry,
       recursos: rec,
-      completo: Object.keys(BANDAS).every(function (k) { return !!rec[k]; })
+      completo: !!tesela && typeof p.datetime === "string" && /^\d{4}-\d{2}-\d{2}T/.test(p.datetime) &&
+        Number.isFinite(Date.parse(p.datetime)) && (p["eo:cloud_cover"] == null ||
+        (Number.isFinite(p["eo:cloud_cover"]) && p["eo:cloud_cover"] >= 0 && p["eo:cloud_cover"] <= 100)) &&
+        Object.keys(BANDAS).every(function (k) { return !!rec[k]; })
     };
   }
 
@@ -118,6 +123,7 @@
       }
       paginas++;
     }
+    if (url) throw new Error("Hay más de 20 páginas de escenas. Acorta el periodo.");
     return salida;
   }
 
@@ -136,6 +142,7 @@
       url = sig && (j.features || []).length ? sig.href : null;
       paginas++;
     }
+    if (url) throw new Error("Hay más de 20 páginas de escenas. Acorta el periodo.");
     return salida.filter(function (it) { return opciones.nubesMax == null || it.nubes == null || it.nubes <= opciones.nubesMax; });
   }
 
@@ -156,6 +163,9 @@
       }
     }
     if (!todos.length && errores.length === COLECCIONES.length) throw new Error(errores.join("; "));
+    var incompletos = todos.filter(function (it) { return !it.completo; }).length;
+    if (incompletos) errores.push("Se omitieron " + incompletos + " escenas con bandas o metadatos incompletos.");
+    if (errores.length && opciones.avisar) opciones.avisar("Catálogo incompleto. " + errores.join(". "));
     return deduplicar(todos);
   }
 

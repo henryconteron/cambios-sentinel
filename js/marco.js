@@ -7,7 +7,7 @@
   function esc(s) { return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function unir(l) { return l.length > 1 ? l.slice(0, -1).join(", ") + (/^h?i[^aeo]/i.test(l[l.length - 1]) ? " e " : " y ") + l[l.length - 1] : l.join(""); }
   function plural(n, uno, varios) { varios = varios || uno + "s"; return n + " " + (n === 1 ? uno : varios); }
-  function leer(t) { var s = String(t).trim().replace("−", "-"); if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(s)) s = s.replace(/\./g, ""); s = s.replace(",", ".").replace(/\s/g, ""); return s !== "" && isFinite(+s) ? +s : NaN; }
+  function leer(t) { var s = String(t).trim().replace("−", "-").replace(",", "."); return /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(s) && isFinite(+s) ? +s : NaN; }
   // Número corto: n cifras significativas, sin notación científica en lo cotidiano.
   function sig(x, n) {
     if (x === null || x === undefined || !isFinite(x)) return "—"; if (x === 0) return "0";
@@ -61,7 +61,7 @@
   function aviso(t) { var a = $("m-aviso"); a.textContent = t; a.hidden = !t; clearTimeout(a._t); if (t) a._t = setTimeout(function () { a.hidden = true; }, 4500); }
   function irA(cual, ancla, sinPaso) {
     var igual = vista === cual && cual !== "ficha"; vista = cual; document.body.dataset.vista = cual;
-    if (!sinPaso) { if (igual || location.hash === "#" + ancla) history.replaceState(history.state, "", "#" + ancla); else history.pushState(null, "", "#" + ancla); window.scrollTo(0, 0); }
+    if (!sinPaso) { if (igual || location.hash === "#" + ancla) history.replaceState(history.state, "", "#" + ancla); else history.pushState(history.state, "", "#" + ancla); window.scrollTo(0, 0); }
     if (cual === "inicio") inicio();
   }
   function esPanel(id) { return C.paneles.indexOf(id) >= 0; }
@@ -72,8 +72,9 @@
     avisoEjemplo();
   }
   function ruta() {
-    var h = decodeURIComponent(location.hash.slice(1)).split("?")[0]; if (C.antes && C.antes[h]) h = C.antes[h];
-    if (h.indexOf("ficha-") === 0 && C.fichas[h.slice(6)]) abrir(h.slice(6), true);
+    var h = ""; try { h = decodeURIComponent(location.hash.slice(1)).split("?")[0]; } catch (err) { aviso("El enlace está dañado."); }
+    if (C.antes && Object.hasOwn(C.antes, h)) h = C.antes[h];
+    if (h.indexOf("ficha-") === 0 && Object.hasOwn(C.fichas, h.slice(6))) abrir(h.slice(6), true);
     else if (h === "informe") informe(true);
     else if (esPanel(h)) C.abrirPanel(h, true);
     else irA("inicio", "inicio", true);
@@ -99,7 +100,7 @@
   }
   function estudio() { var o = {}; C.estudio.forEach(function (z) { o[z[0]] = $("e-" + z[0]).value.trim(); }); return o; }
   function guardarEstudio() { if (!guardar) return; try { var o = estudio(); if (Object.keys(o).some(function (k) { return o[k]; })) localStorage.setItem(C.clave + "-estudio", JSON.stringify(o)); else localStorage.removeItem(C.clave + "-estudio"); } catch (e) { /* sin almacenamiento */ } }
-  function borrar() { C.estudio.forEach(function (z) { $("e-" + z[0]).value = ""; }); try { localStorage.removeItem(C.clave + "-estudio"); } catch (e) { /* sin almacenamiento */ } if (vista !== "detalle") irA("inicio", "inicio"); refrescar(); }
+  function borrar() { C.estudio.forEach(function (z) { $("e-" + z[0]).value = ""; }); if (guardar) try { localStorage.removeItem(C.clave + "-estudio"); } catch (e) { /* sin almacenamiento */ } if (vista !== "detalle") irA("inicio", "inicio"); refrescar(); }
 
   // ---------------------------------------------------------------- ficha abierta
   function abrir(k, sinPaso) {
@@ -228,7 +229,7 @@
     // Cada sección completa lleva arriba el color y el nombre de su ficha, y el botón para regresar.
     C.orden.forEach(function (k) { var p = $(C.fichas[k].panel); if (!p || p.querySelector(".banda-m")) return; p.style.setProperty("--tono", C.color[k]); p.insertAdjacentHTML("afterbegin", "<div class='banda banda-m'><div><p class='banda-nombre'>" + C.fichas[k].nombre + "</p><p>" + (C.fichas[k].banda || "") + "</p></div><button type='button' class='boton' data-menos='" + k + "'>Menos detalle</button></div>"); });
     document.querySelectorAll(".pestanas [data-panel]").forEach(function (b) { var k = C.orden.filter(function (o) { return C.fichas[o].panel === b.dataset.panel; })[0]; b.style.setProperty("--t", k ? C.color[k] : "var(--panel)"); if (!k) b.style.setProperty("--tt", "var(--texto)"); });
-    try { var g = JSON.parse(localStorage.getItem(C.clave + "-estudio") || "null"); if (g) C.estudio.forEach(function (z) { if (typeof g[z[0]] === "string") $("e-" + z[0]).value = g[z[0]]; }); } catch (err) { /* sin almacenamiento */ }
+    if (guardar) try { var g = JSON.parse(localStorage.getItem(C.clave + "-estudio") || "null"); if (g) C.estudio.forEach(function (z) { if (typeof g[z[0]] === "string") $("e-" + z[0]).value = g[z[0]]; }); } catch (err) { /* sin almacenamiento */ }
     $("m-estudio").addEventListener("input", guardarEstudio);
     $("m-fichas").addEventListener("click", function (ev) { var b = ev.target.closest("[data-ficha]"); if (b) abrir(b.dataset.ficha); });
     escuchar($("m-ficha"));

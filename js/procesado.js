@@ -32,7 +32,7 @@
     for (var i = 0; i < n; i++) {
       var c = scl[i];
       if (c === 0) continue;
-      if (conf && (c === 8 || c === 9 || c === 10) && !conf[i]) { liberados++; c = 5; }
+      if (conf && (c === 8 || c === 9 || c === 10) && conf[i] === 0) c = 5;
       if (c > 11 || inval[c]) { nube[i] = 1; continue; }
       if (usarFmask && nubePotencialFmask(bandas, i)) { nube[i] = 1; fmask++; continue; }
       util[i] = 1;
@@ -42,6 +42,7 @@
       var dil = dilatar(nube, w, h, r);
       for (var j = 0; j < n; j++) if (dil[j]) util[j] = 0;
     }
+    for (var k = 0; k < n; k++) if (util[k] && scl[k] >= 8 && scl[k] <= 10 && (!opciones.zona || opciones.zona[k])) liberados++;
     util.liberados = liberados; util.fmask = fmask;
     return util;
   }
@@ -101,20 +102,21 @@
   }
 
   /* Compuesto de mediana por banda de las pasadas útiles de un periodo. `pasadas` es una lista de
-   * {bandas:{clave:Int16Array}, util:Uint8Array}. Devuelve {bandas, n (Uint8 observaciones por píxel)}.
+   * {bandas:{clave:Int16Array}, util:Uint8Array}. Devuelve {bandas, n (Uint16 observaciones por píxel)}.
    * Con número par de observaciones se promedian las dos centrales. */
   function compuestoMediana(pasadas, claves, nPix, opciones) {
     opciones = opciones || {};
     var dAzul = opciones.umbralAzul != null ? opciones.umbralAzul : 300; // 0.03 de reflectancia
-    var salida = { bandas: {}, n: new Uint8Array(nPix), descartes: 0 };
+    var salida = { bandas: {}, n: new Uint16Array(nPix), descartes: 0 };
     claves.forEach(function (k) { salida.bandas[k] = new Int16Array(nPix).fill(SIN_DATO); });
     var P = pasadas.length, tmp = new Int16Array(P), usar = new Uint8Array(P);
     var temporal = dAzul > 0 && P >= 2 && claves.indexOf("blue") >= 0;
     for (var i = 0; i < nPix; i++) {
       var cnt = 0, minAzul = 32767;
       for (var p = 0; p < P; p++) {
-        usar[p] = pasadas[p].util[i] && pasadas[p].bandas.blue[i] !== SIN_DATO ? 1 : 0;
-        if (usar[p] && pasadas[p].bandas.blue[i] < minAzul) minAzul = pasadas[p].bandas.blue[i];
+        usar[p] = pasadas[p].util[i];
+        for (var t = 0; usar[p] && t < claves.length; t++) if (pasadas[p].bandas[claves[t]][i] === SIN_DATO) usar[p] = 0;
+        if (temporal && usar[p] && pasadas[p].bandas.blue[i] < minAzul) minAzul = pasadas[p].bandas.blue[i];
       }
       /* Prueba multitemporal (Hagolle et al., 2010): una observación cuyo azul supera en más de 0.03
        * al mínimo del periodo se descarta como nube o bruma. Solo con 2 o más observaciones. */
@@ -253,6 +255,8 @@
       }
       e[k] = todo ? 1 : 0;
     }
+    // 255 indica que no hay evidencia para levantar la máscara de Sen2Cor.
+    for (var j = 0; j < n; j++) if (!Number.isFinite(cdiArr[j])) e[j] = 255;
     return e;
   }
 

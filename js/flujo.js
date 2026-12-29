@@ -36,7 +36,7 @@
         for (var x = 0; x < m.w; x++) nCDI[y * m.w + x] = nc[y2 * m2.w + Math.min(m2.w - 1, x >> 1)];
       }
     }
-    var util = proc.mascaraValida(b.scl, m.w, m.h, { buffer: opciones.buffer, nubeCDI: nCDI, fmask: opciones.fmask }, b);
+    var util = proc.mascaraValida(b.scl, m.w, m.h, { zona: m.mascara, buffer: opciones.buffer, nubeCDI: nCDI, fmask: opciones.fmask }, b);
     var nz = 0, nu = 0;
     for (var k = 0; k < n; k++) if (m.mascara[k]) { nz++; if (util[k]) nu++; }
     var bandas = {};
@@ -53,9 +53,9 @@
     var leidas = [], detalle = [];
     for (var p = 0; p < pasadas.length; p++) {
       var r = await leerYEnmascarar(pasadas[p], m, opciones, function (clave) { if (avance) avance(p, clave); });
-      detalle.push({ fecha: pasadas[p][0].fecha, ids: pasadas[p].map(function (it) { return it.id; }), resumen: r.resumen });
-      if (r.resumen.fracUtil >= (opciones.minUtil != null ? opciones.minUtil : 0.02)) leidas.push(r);
-      else r.descartada = true;
+      var usada = r.resumen.fracUtil >= (opciones.minUtil != null ? opciones.minUtil : 0.02);
+      detalle.push({ fecha: pasadas[p][0].fecha, ids: pasadas[p].map(function (it) { return it.id; }), resumen: r.resumen, usada: usada });
+      if (usada) leidas.push(r);
     }
     if (!leidas.length) throw new Error("Ninguna pasada tiene píxeles despejados en la zona");
     var comp = proc.compuestoMediana(leidas, ESPECTRALES, m.w * m.h, { umbralAzul: opciones.temporal === false ? 0 : opciones.umbralAzul });
@@ -64,5 +64,28 @@
     return comp;
   }
 
-  return { ESPECTRALES: ESPECTRALES, leerYEnmascarar: leerYEnmascarar, procesarPeriodo: procesarPeriodo, malla20: malla20 };
+  // La referencia solo recibe fechas ya aceptadas en el estudio. Nunca añade
+  // fechas ni cambia la máscara, el compuesto o la extensión de la zona principal.
+  async function leerReferencia(m, pasadas, comp, opciones, avance) {
+    var salida = { mascara: m.mascara };
+    for (var P of ["A", "B"]) {
+      var elegidas = pasadas[P].filter(function (_, i) { return comp[P].detalle[i].usada; });
+      var fechas = elegidas.map(function (x) { return x.items; });
+      var r;
+      try {
+        r = await procesarPeriodo(fechas, m, opciones, function (i, banda) {
+          if (avance) avance(P, i, fechas.length, banda);
+        });
+      } catch (e) { throw new Error("No se pudo leer la referencia. " + e.message); }
+      var faltan = r.detalle.filter(function (d) { return !d.usada; });
+      if (faltan.length) throw new Error("La referencia tiene menos del 2 % útil en " +
+        faltan.map(function (d) { return d.fecha; }).join(", ") + ". Elige otra o desmarca esas fechas y vuelve a comparar.");
+      var indices = {};
+      ["ndvi", "nbr", "mndwi"].forEach(function (k) { indices[k] = proc.calcularIndice(k, r.bandas, m.w * m.h); });
+      salida[P] = indices;
+    }
+    return salida;
+  }
+
+  return { leerReferencia: leerReferencia, ESPECTRALES: ESPECTRALES, leerYEnmascarar: leerYEnmascarar, procesarPeriodo: procesarPeriodo, malla20: malla20 };
 });

@@ -17,32 +17,79 @@
   }
   function areasPx(e) { var a = [0, 0]; for (var i = 0; i < e.length; i++) if (e[i] < 2) a[e[i]]++; return a; }
 
-  function claveResultado() {
+  var turnoArchivo = 0;
+  function claveAnterior() {
     return "cs-muestra:" + R.periodos.a.join() + "|" + R.periodos.b.join() + "|" + R.m.epsg + "," + R.m.x0 + "," + R.m.y0 + "," + R.m.w + "," + R.m.h + "|" + R.det.umbral.toFixed(4) + "|" + R.par.umcHa;
   }
-
-  function nuevoResultado(res) { R = res; muestra = null; pos = 0; mostrar(); }
+  function claveResultado() {
+    // Además de las fechas, identificar las escenas, los parámetros y el mapa de estratos.
+    var firma = 2166136261;
+    for (var i = 0; i < R.det.clase.length; i++) firma = Math.imul(firma ^ R.det.clase[i], 16777619);
+    return claveAnterior() + "|" + JSON.stringify([R.par, R.comp.A.detalle.map(ids), R.comp.B.detalle.map(ids), firma]) +
+      (R.referencia ? "|" + JSON.stringify(CS.app.estado.referencia) : "");
+    function ids(d) { return d.ids; }
+  }
+  function almacen() { return CS.app.estado.compartido ? sessionStorage : localStorage; }
+  function indice(lon, lat) {
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || lat < -80 || lat > 84) return -1;
+    var xy = geo.aProyectado(R.m.epsg, lon, lat);
+    var col = Math.floor((xy[0] - R.m.x0) / R.m.res), fil = Math.floor((R.m.y0 - xy[1]) / R.m.res);
+    return col >= 0 && fil >= 0 && col < R.m.w && fil < R.m.h ? fil * R.m.w + col : -1;
+  }
+  function validar(puntos) {
+    if (!Array.isArray(puntos) || !puntos.length) throw new Error("faltan puntos");
+    var e = estratos(), vistos = new Set();
+    puntos.forEach(function (p, k) {
+      var fila = "fila " + (k + 2) + ", ";
+      if (p.i !== indice(p.lon, p.lat) || !(e[p.i] < 2)) throw new Error(fila + "punto fuera de la zona con datos");
+      if (p.e !== e[p.i]) throw new Error(fila + "el estrato no coincide con este mapa");
+      if (![null, 0, 1, -1].includes(p.ref)) throw new Error(fila + "referencia incorrecta");
+      if (vistos.has(p.i)) throw new Error(fila + "píxel repetido");
+      vistos.add(p.i);
+    });
+  }
+  function nuevoResultado(res) { turnoArchivo++; R = res; muestra = null; pos = 0; clave = null; mostrar(); }
 
   function mostrar() {
     $("ex-vacio").classList.toggle("oculto", !!R);
     $("ex-diseno").classList.toggle("oculto", !R);
     if (!R || !R.det) { muestra = null; pintarRevision(); pintarResultado(); return; }
-    clave = claveResultado();
-    var guardada = null;
-    try { guardada = JSON.parse(localStorage.getItem(clave) || "null"); } catch (e) { guardada = null; }
-    if (guardada && !muestra) { muestra = guardada; pos = primeraPendiente(); }
+    if (!clave) {
+      clave = claveResultado();
+      try {
+        var anterior = !R.referencia && !almacen().getItem(clave) && almacen().getItem(claveAnterior());
+        var guardada = JSON.parse(almacen().getItem(clave) || anterior || "null");
+        if (guardada) {
+          validar(guardada.puntos);
+          if (!anterior || confirm("Hay una muestra antigua sin identificación completa del mapa. ¿Confirmas que corresponde a esta comparación?")) {
+            muestra = guardada; pos = primeraPendiente();
+            if (anterior) guardar();
+          }
+        }
+      } catch (e) { CS.app.aviso("No se recuperó la muestra guardada. " + e.message, "error"); }
+    }
     actualizarTamano();
     pintarRevision(); pintarResultado();
   }
 
   function actualizarTamano() {
     var a = areasPx(estratos()), tot = a[0] + a[1];
-    if (!tot) return;
+    var ok = ["ex-ua0", "ex-ua1", "ex-se", "ex-min"].every(function (id) {
+      var e = $(id), v = e.valueAsNumber;
+      return Number.isFinite(v) && v >= +e.min && v <= +e.max && (id !== "ex-min" || Number.isInteger(v));
+    });
+    $("ex-generar").disabled = !ok || !tot;
+    if (!ok || !tot) {
+      $("ex-tamano").textContent = !tot ? "Sin píxeles con datos." : "Revisa los valores y sus límites. El error objetivo debe estar entre 0,005 y 0,05.";
+      return null;
+    }
     var W = [a[0] / tot, a[1] / tot];
     var n = P.tamanoMuestra(W, [+$("ex-ua0").value, +$("ex-ua1").value], +$("ex-se").value);
     var rep = P.repartir(n, W, +$("ex-min").value);
-    if (a[1] === 0) rep[1] = 0;
+    if (!a[0] || !a[1]) rep = a.map(function (v) { return v ? Math.max(n, +$("ex-min").value) : 0; });
+    rep = rep.map(function (v, i) { return Math.min(a[i], v); });
     $("ex-tamano").innerHTML = "Estratos del mapa: sin cambio " + fmt(100 * W[0], 2) + " %, cambio " + fmt(100 * W[1], 2) + " %. Tamaño de muestra (Olofsson et al., 2014, ec. 13): <b>" + n + "</b>; con el mínimo por estrato quedan <b>" + rep[1] + "</b> puntos en cambio y <b>" + rep[0] + "</b> sin cambio.";
+    if (Math.min.apply(null, a) < 2) $("ex-tamano").append(" No se puede estimar con dos estratos. Alguno tiene menos de dos píxeles.");
     return rep;
   }
   ["ex-ua0", "ex-ua1", "ex-se", "ex-min"].forEach(function (id) { $(id).oninput = function () { if (R) actualizarTamano(); }; });
@@ -51,6 +98,8 @@
   function generar() {
     if (muestra && muestra.puntos.some(function (p) { return p.ref != null; }) && !confirm("Ya hay respuestas en la muestra actual. ¿Empezar otra muestra?")) return;
     var e = estratos(), rep = actualizarTamano();
+    if (!rep) { CS.app.aviso($("ex-tamano").textContent, "error"); return; }
+    turnoArchivo++;
     var semilla = Math.floor(Math.random() * 1e9);
     var s = P.muestrear(e, [rep[0], rep[1]], semilla);
     muestra = { semilla: semilla, puntos: s.puntos.map(function (p) {
@@ -60,7 +109,7 @@
     pos = 0; guardar(); pintarRevision(); pintarResultado();
   }
 
-  function guardar() { try { localStorage.setItem(clave, JSON.stringify(muestra)); } catch (e) { /* sin espacio */ } }
+  function guardar() { try { almacen().setItem(clave, JSON.stringify(muestra)); } catch (e) { CS.app.aviso("No se pudo guardar la muestra. Descarga el CSV antes de salir.", "error"); } }
   function primeraPendiente() { if (!muestra) return 0; for (var k = 0; k < muestra.puntos.length; k++) if (muestra.puntos[k].ref == null) return k; return Math.max(0, muestra.puntos.length - 1); }
 
   function chip(canvas, tipo, idx) {
@@ -108,7 +157,7 @@
     setTimeout(function () { CS.app.mapa.setView([p.lat, p.lon], 17); L.popup().setLatLng([p.lat, p.lon]).setContent("Punto " + (pos + 1) + " de la muestra").openOn(CS.app.mapa); }, 80);
   };
   document.addEventListener("keydown", function (e) {
-    if (!$("exactitud").classList.contains("activo") || !muestra || e.target.tagName === "INPUT") return;
+    if (Marco.vista() !== "detalle" || !$("exactitud").classList.contains("activo") || !muestra || e.target.tagName === "INPUT") return;
     if (e.key === "1" || e.key === "s") document.querySelector(".ex-respuestas [data-ref='1']").click();
     if (e.key === "0" || e.key === "n") document.querySelector(".ex-respuestas [data-ref='0']").click();
     if (e.key === "ArrowLeft") $("ex-anterior").click();
@@ -123,18 +172,29 @@
   };
   $("ex-archivo").onchange = function (ev) {
     var f = ev.target.files[0]; if (!f) return;
+    var turno = ++turnoArchivo;
     f.text().then(function (t) {
-      var lineas = t.trim().split(/\r?\n/), cab = lineas.shift().split(",");
-      var iLon = cab.indexOf("lon"), iLat = cab.indexOf("lat"), iRef = cab.indexOf("referencia");
-      if (iLon < 0 || iLat < 0 || iRef < 0) throw new Error("faltan columnas lon, lat o referencia");
+      if (turno !== turnoArchivo || !R) return;
+      var lineas = t.replace(/^\uFEFF/, "").replace(/(?:\r?\n)+$/, "").split(/\r?\n/);
+      function campos(l) {
+        return l.split(",").map(function (v) { return /^"[^"]*"$/.test(v) ? v.slice(1, -1) : v; });
+      }
+      var cab = campos(lineas.shift());
+      var iLon = cab.indexOf("lon"), iLat = cab.indexOf("lat"), iRef = cab.indexOf("referencia"), iEst = cab.indexOf("estrato_mapa");
+      if (iLon < 0 || iLat < 0 || iRef < 0 || new Set(cab).size !== cab.length)
+        throw new Error("usa una sola columna lon, lat y referencia, separadas por comas, con punto decimal");
       var e = estratos(), pts = [];
-      lineas.forEach(function (l) {
-        var v = l.split(","), lon = +v[iLon], lat = +v[iLat], xy = geo.aProyectado(R.m.epsg, lon, lat);
-        var col = Math.floor((xy[0] - R.m.x0) / R.m.res), fil = Math.floor((R.m.y0 - xy[1]) / R.m.res);
-        if (col < 0 || fil < 0 || col >= R.m.w || fil >= R.m.h) return;
-        var i = fil * R.m.w + col; if (e[i] > 1) return;
+      lineas.forEach(function (l, k) {
+        var v = campos(l), fila = "fila " + (k + 2) + ", ";
+        if (v.length !== cab.length) throw new Error(fila + "cantidad incorrecta de columnas. Usa punto decimal");
+        if (![v[iLon], v[iLat]].every(function (x) { return /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(x); })) throw new Error(fila + "coordenadas ausentes o ilegibles");
+        if (!["", "0", "1", "-1"].includes(v[iRef])) throw new Error(fila + "la referencia debe ser 0, 1, -1 o estar vacía");
+        var lon = +v[iLon], lat = +v[iLat], i = indice(lon, lat);
+        if (iEst >= 0 && v[iEst] !== String(e[i])) throw new Error(fila + "el estrato no coincide con este mapa");
         pts.push({ i: i, e: e[i], lon: lon, lat: lat, ref: v[iRef] === "" ? null : +v[iRef] });
       });
+      validar(pts);
+      if (muestra && muestra.puntos.some(function (p) { return p.ref !== null; }) && !confirm("¿Sustituir las respuestas actuales por las del archivo?")) return;
       muestra = { semilla: null, puntos: pts }; pos = primeraPendiente(); guardar(); pintarRevision(); pintarResultado();
     }).catch(function (err) { alert("No se pudo leer la muestra: " + err.message); });
     ev.target.value = "";
@@ -156,19 +216,21 @@
     var E = estimacion(); if (!E) { cont.innerHTML = "<p class='nota'>Responde al menos dos puntos de cada estrato para ver la estimación.</p>"; return; }
     var n = E.n, dudosos = E.dudosos, a = E.a, ha = E.ha, A = E.A, r = E.r, I = E.I;
     var de = function (v, d) { return "<br><small>" + fmt(v[0], d) + " a " + fmt(v[1], d) + "</small>"; };
-    var h = "<h3>Estimación con la muestra</h3><div class='cifras'><div class='cifra grande'><span>Área de cambio estimada</span><b>" + fmt(r.area[1], 1) + " ha</b><small>IC 95 %: de " + fmt(I.area[1][0], 0) + " a " + fmt(I.area[1][1], 0) + " ha. El mapa cuenta " + fmt(a[1] * ha, 1) + " ha</small></div></div>";
+    var h = "<h3>Estimación con la muestra</h3><div class='cifras'><div class='cifra grande'><span>Área de cambio estimada</span><b>" + fmt(r.area[1], 2) + " ha</b><small>Intervalo de credibilidad del 95 % de " + fmt(I.area[1][0], 2) + " a " + fmt(I.area[1][1], 2) + " ha. El mapa cuenta " + fmt(a[1] * ha, 2) + " ha</small></div></div>";
     h += "<table class='tabla'><thead><tr><th>Mapa \\ referencia</th><th class='num'>Sin pérdida</th><th class='num'>Pérdida</th><th class='num'>Exactitud del usuario</th></tr></thead><tbody>" +
       "<tr><td>Sin cambio</td><td class='num'>" + n[0][0] + "</td><td class='num'>" + n[0][1] + "</td><td class='num'>" + fmt(r.UA[0], 2) + de(I.UA[0], 2) + "</td></tr>" +
       "<tr><td>Cambio</td><td class='num'>" + n[1][0] + "</td><td class='num'>" + n[1][1] + "</td><td class='num'>" + fmt(r.UA[1], 2) + de(I.UA[1], 2) + "</td></tr>" +
-      "<tr><td>Exactitud del productor</td><td class='num'>" + fmt(r.PA[0], 2) + de(I.PA[0], 2) + "</td><td class='num'>" + fmt(r.PA[1], 2) + de(I.PA[1], 2) + "</td><td class='num'>Global " + fmt(r.OA, 2) + de(I.OA, 2) + "</td></tr></tbody></table>";
-    h += "<p class='nota'>Debajo de cada valor, su intervalo al 95 % (previa de Jeffreys, válido también con pocos puntos). Con la fórmula habitual de Olofsson et al. (2014) el área sería " + fmt(r.area[1], 1) + " ± " + fmt(r.ic[1], 1) + " ha" + (n[0][1] < 5 ? ", pero con solo " + n[0][1] + (n[0][1] === 1 ? " pérdida encontrada" : " pérdidas encontradas") + " fuera del cambio esa fórmula se queda corta" : "") + ". Exactitud del usuario del cambio: de lo que el mapa marca, qué fracción es cambio real (errores de comisión). Exactitud del productor: del cambio real, qué fracción encontró el mapa (omisión). Pocos puntos en el estrato sin cambio que resulten ser pérdida pesan mucho porque ese estrato es grande: si la exactitud del productor sale baja con un intervalo enorme, revisa más puntos." + (dudosos ? " Se dejaron fuera " + dudosos + " puntos marcados como «no se puede saber»; si son muchos, la estimación puede sesgarse." : "") + "</p>";
+      "<tr><td>Exactitud del productor</td><td class='num'>" + (Number.isFinite(r.PA[0]) ? fmt(r.PA[0], 2) + de(I.PA[0], 2) : "Sin referencia") + "</td><td class='num'>" + (Number.isFinite(r.PA[1]) ? fmt(r.PA[1], 2) + de(I.PA[1], 2) : "Sin referencia") + "</td><td class='num'>Global " + fmt(r.OA, 2) + de(I.OA, 2) + "</td></tr></tbody></table>";
+    h += "<p class='nota'>Debajo de cada valor, su intervalo al 95 % (previa de Jeffreys, condicionado al modelo y a la calidad de las referencias). Con la fórmula habitual de Olofsson et al. (2014) el área sería " + fmt(r.area[1], 1) + " ± " + fmt(r.ic[1], 1) + " ha" + (n[0][1] < 5 ? ", pero con solo " + n[0][1] + (n[0][1] === 1 ? " pérdida encontrada" : " pérdidas encontradas") + " fuera del cambio esa fórmula se queda corta" : "") + ". Exactitud del usuario del cambio: de lo que el mapa marca, qué fracción es cambio real (errores de comisión). Exactitud del productor: del cambio real, qué fracción encontró el mapa (omisión). Pocos puntos en el estrato sin cambio que resulten ser pérdida pesan mucho porque ese estrato es grande: si la exactitud del productor sale baja con un intervalo enorme, revisa más puntos." + (dudosos ? " Se dejaron fuera " + dudosos + " puntos marcados como «no se puede saber»; si son muchos, la estimación puede sesgarse." : "") + "</p>";
+    if (muestra.semilla === null) h += "<p class='aviso'>Muestra importada. Verifica que la selección haya sido aleatoria por estrato.</p>";
+    if (n[0][0] + n[0][1] + n[1][0] + n[1][1] + dudosos < muestra.puntos.length) h += "<p class='aviso'>Estimación provisional. Faltan respuestas.</p>";
     cont.innerHTML = h;
   }
 
   window.CS.exactitud = {
     nuevoResultado: nuevoResultado, mostrar: mostrar, generar: generar, responder: responder,
     // Para la ficha: cuántos puntos van, cuál toca y la estimación si ya alcanza.
-    estado: function () { if (!R || !muestra || !muestra.puntos.length) return null; return { n: muestra.puntos.length, pos: pos, hechos: muestra.puntos.filter(function (q) { return q.ref != null; }).length, punto: muestra.puntos[pos], est: estimacion() }; },
+    estado: function () { if (!R || !muestra || !muestra.puntos.length) return null; return { importada: muestra.semilla === null, dudosos: muestra.puntos.filter(function (q) { return q.ref === -1; }).length, n: muestra.puntos.length, pos: pos, hechos: muestra.puntos.filter(function (q) { return q.ref != null; }).length, punto: muestra.puntos[pos], est: estimacion() }; },
     ir: function (d) { if (!muestra) return; pos = Math.max(0, Math.min(muestra.puntos.length - 1, pos + d)); pintarRevision(); },
     imagen: function (tipo) { var c = document.createElement("canvas"); c.width = c.height = 310; chip(c, tipo, muestra.puntos[pos].i); return c.toDataURL(); }
   };

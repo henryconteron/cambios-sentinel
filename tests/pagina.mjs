@@ -123,6 +123,20 @@ async function revisar(nombre, ancho, alto, movil) {
     if ((await evaluar("Marco.config().datos.map((k) => Marco.config().fichas[k].estado().hay).join()")) !== antes) fallos.push(nombre + ": la segunda visita no recupera los datos");
     if (!(await evaluar("document.querySelectorAll('.ficha').length"))) fallos.push(nombre + ": la segunda visita sale sin fichas");
   }
+  // Una zona recibida por enlace se conserva al cambiar el ancla de la dirección, y «atrás» devuelve a la propia.
+  if (nombre === "escritorio") {
+    const listo = async () => { for (let i = 0; i < 100 && !(await evaluar("!!(document.readyState === 'complete' && window.CS && CS.app && CS.app.estado.listo)")); i++) await pausa(100); await pausa(300); };
+    const cuadro = (x) => `{ type: "Polygon", coordinates: [[[${x}, -1.05], [${x + 0.02}, -1.05], [${x + 0.02}, -1.03], [${x}, -1.03], [${x}, -1.05]]] }`;
+    const donde = () => evaluar("CS.app.estado.zona.coordinates[0][0][0] + ' ' + CS.app.estado.compartido");
+    await listo();
+    await evaluar(`CS.app.fijarZona(${cuadro(-77.9)}), 1`); await pausa(300);
+    const pasos = [await donde()];
+    await evaluar("location.hash = '#z=-77.8,-1.05;-77.78,-1.05;-77.78,-1.03;-77.8,-1.03', 1"); await pausa(1000); await listo(); pasos.push(await donde());
+    await evaluar("location.hash = '#ficha-fechas', 1"); await pausa(800); await listo(); pasos.push(await donde());
+    await evaluar("location.reload(), 1"); await pausa(1000); await listo(); pasos.push(await donde());
+    await evaluar("history.go(-2), 1"); await pausa(1000); await listo(); pasos.push(await donde());
+    if (pasos.join("|") !== "-77.9 false|-77.8 true|-77.8 true|-77.8 true|-77.9 false") fallos.push("el historial mezcla la zona del enlace con la propia: " + pasos.join("|"));
+  }
   oyentes.splice(oyentes.indexOf(oir), 1);
   await pedir("Target.closeTarget", { targetId });
 }

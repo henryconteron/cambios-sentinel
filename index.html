@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
   <link rel="preload" href="vendor/letras/fredoka.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/estilo.css?v=93d22226">
+  <link rel="stylesheet" href="css/estilo.css?v=4a0d17d9">
 </head>
 <body data-vista="inicio">
   <header class="cabecera">
@@ -58,12 +58,27 @@
             <div class="acciones">
               <button class="boton suave mini" id="z-rect" type="button">Dibujar rectángulo</button>
               <button class="boton suave mini" id="z-poli" type="button">Dibujar polígono</button>
-              <label class="boton suave mini" for="z-archivo">Abrir GeoJSON o KML</label>
+              <button class="boton suave mini" type="button" data-archivo="z-archivo">Abrir GeoJSON o KML</button>
               <input type="file" id="z-archivo" accept=".geojson,.json,.kml" class="oculto">
               <button class="boton suave mini" id="z-borrar" type="button">Borrar</button>
             </div>
             <p class="nota" id="z-ayuda">Rectángulo: dos clics en esquinas opuestas. Polígono: un clic por vértice y doble clic (o clic en el primero) para cerrar. Hasta 150 km².</p>
             <p class="nota" id="z-info"></p>
+            <details id="r-panel">
+              <summary>Referencia estable para cambio mayoritario</summary>
+              <p class="nota">Si pudo cambiar casi toda tu zona, elige aparte vegetación similar que sepas que permaneció estable. Busca terreno cercano, con relieve y ciclo estacional comparables, dentro de las mismas imágenes.</p>
+              <p class="nota">El contorno azul fija el umbral. Solo se cuentan hectáreas dentro del amarillo. Se necesitan 50 píxeles útiles de vegetación inicial y separación entre ambos contornos.</p>
+              <div class="acciones">
+                <button type="button" class="boton suave mini" id="r-rect">Rectángulo de referencia</button>
+                <button type="button" class="boton suave mini" id="r-poli">Polígono de referencia</button>
+                <button type="button" class="boton suave mini" id="r-abrir" data-archivo="r-archivo">Abrir referencia GeoJSON o KML</button>
+                <input type="file" id="r-archivo" accept=".geojson,.json,.kml" class="oculto">
+                <button type="button" class="boton suave mini" id="r-borrar">Quitar referencia</button>
+              </div>
+              <p class="nota" id="r-info" role="status"></p>
+              <p class="nota">Al elegirla se activa el método con referencia y se leen también sus píxeles. Comprueba la estabilidad en ambas fechas. Si compartes el enlace con este método, incluirá los dos contornos.</p>
+              <button type="button" class="boton suave mini" id="r-seguir">Ir a Las imágenes</button>
+            </details>
           </div>
         </div>
         <div class="col-res con-res">
@@ -136,6 +151,7 @@
             <h2>Comparar</h2>
             <p class="nota">Lee solo la parte de cada imagen que cubre tu zona, desde AWS. Pueden ser decenas de MB: mejor con wifi.</p>
           <div class="acciones principal">
+            <button type="button" class="boton suave mini oculto" id="r-imagenes">Elegir referencia estable</button>
             <button class="boton" id="calcular" type="button" disabled>Detectar cambios</button>
             <button class="boton suave" id="cancelar" type="button" disabled>Cancelar</button>
           </div>
@@ -159,7 +175,7 @@
                 <label class="campo">Índice
                   <select id="p-indice"><option value="ndvi">NDVI (Rouse et al., 1974)</option><option value="nbr">NBR (Key y Benson, 2006)</option></select></label>
                 <label class="campo">Umbral de cambio
-                  <select id="p-metodo"><option value="robusto">Robusto: mediana − k·σ (MAD)</option><option value="otsu">Otsu (1979)</option><option value="fijo">Valor fijo</option></select></label>
+                  <select id="p-metodo"><option value="robusto">Robusto: mediana − k·σ (MAD)</option><option value="referencia">Referencia estable</option><option value="otsu">Otsu (1979)</option><option value="fijo">Valor fijo</option></select></label>
                 <label class="campo" id="c-k">k
                   <input type="number" id="p-k" value="3" min="1" max="6" step="0.25"></label>
                 <label class="campo oculto" id="c-fijo">Δ índice máximo
@@ -185,6 +201,13 @@
                 <label class="check"><input type="checkbox" id="p-temporal" checked> Descartar observaciones con bruma: azul 0.03 sobre el mínimo del periodo (Hagolle et al., 2010)</label>
                 <label class="check"><input type="checkbox" id="p-dem" checked> Calcular la pendiente (teselas de AWS Terrain Tiles)</label>
                 <label class="check"><input type="checkbox" id="p-hansen" checked> Comparar con la pérdida de bosque de Hansen et al. (v1.12)</label>
+              </div>
+              <div id="r-cambio" class="oculto">
+                <p class="nota" id="r-estado"></p>
+                <div class="acciones">
+                  <button type="button" class="boton suave mini" id="r-ir">Elegir o revisar referencia</button>
+                  <button type="button" class="boton suave mini" id="r-comparar">Ir a Las imágenes</button>
+                </div>
               </div>
               <div class="acciones"><button class="boton suave mini" id="p-defecto" type="button">Valores por defecto</button></div>
             </div>
@@ -213,7 +236,7 @@
           <p class="nota" id="ex-tamano"></p>
           <div class="acciones">
             <button class="boton" id="ex-generar" type="button">Generar muestra</button>
-            <label class="boton suave mini" for="ex-archivo">Abrir muestra revisada (CSV)</label>
+            <button class="boton suave mini" type="button" data-archivo="ex-archivo">Abrir muestra revisada (CSV)</button>
             <input type="file" id="ex-archivo" accept=".csv,text/csv" class="oculto">
           </div>
         </div>
@@ -256,24 +279,24 @@
   </footer>
 
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="vendor/proj4.min.js?v=93d22226"></script>
-  <script src="vendor/geotiff.min.js?v=93d22226"></script>
+  <script src="vendor/proj4.min.js?v=4a0d17d9"></script>
+  <script src="vendor/geotiff.min.js?v=4a0d17d9"></script>
   <script src="vendor/katex/katex.min.js"></script>
   <script src="vendor/katex/auto-render.min.js"></script>
-  <script src="js/geo.js?v=93d22226"></script>
-  <script src="js/stac.js?v=93d22226"></script>
-  <script src="js/lector.js?v=93d22226"></script>
-  <script src="js/procesado.js?v=93d22226"></script>
-  <script src="js/flujo.js?v=93d22226"></script>
-  <script src="js/cambio.js?v=93d22226"></script>
-  <script src="js/dem.js?v=93d22226"></script>
-  <script src="js/hansen.js?v=93d22226"></script>
-  <script src="js/precision.js?v=93d22226"></script>
-  <script src="js/exportar.js?v=93d22226"></script>
-  <script src="js/graficos.js?v=93d22226"></script>
-  <script src="js/metodologia.js?v=93d22226"></script>
-  <script src="js/exactitud.js?v=93d22226"></script>
-  <script src="js/marco.js?v=93d22226"></script>
-  <script src="js/app.js?v=93d22226"></script>
-  <script src="js/fichas.js?v=93d22226"></script>
+  <script src="js/geo.js?v=4a0d17d9"></script>
+  <script src="js/stac.js?v=4a0d17d9"></script>
+  <script src="js/lector.js?v=4a0d17d9"></script>
+  <script src="js/procesado.js?v=4a0d17d9"></script>
+  <script src="js/flujo.js?v=4a0d17d9"></script>
+  <script src="js/cambio.js?v=4a0d17d9"></script>
+  <script src="js/dem.js?v=4a0d17d9"></script>
+  <script src="js/hansen.js?v=4a0d17d9"></script>
+  <script src="js/precision.js?v=4a0d17d9"></script>
+  <script src="js/exportar.js?v=4a0d17d9"></script>
+  <script src="js/graficos.js?v=4a0d17d9"></script>
+  <script src="js/metodologia.js?v=4a0d17d9"></script>
+  <script src="js/exactitud.js?v=4a0d17d9"></script>
+  <script src="js/marco.js?v=4a0d17d9"></script>
+  <script src="js/app.js?v=4a0d17d9"></script>
+  <script src="js/fichas.js?v=4a0d17d9"></script>
 </body></html>

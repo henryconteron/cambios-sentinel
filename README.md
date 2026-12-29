@@ -1,6 +1,6 @@
 # Cambios en el terreno con Sentinel-2
 
-Herramienta web para detectar pérdida de vegetación entre dos periodos en una zona que dibujas: suelo desnudo nuevo, agua nueva (pozas de minería aluvial) y posibles deslizamientos, con su área, su incertidumbre y una comparación con la pérdida de bosque de Hansen et al. Lee las imágenes Sentinel-2 L2A directamente desde el registro de datos abiertos de AWS: no hace falta cuenta, clave ni servidor.
+Herramienta web para detectar pérdida de vegetación entre dos periodos en una zona que dibujas: suelo desnudo nuevo, agua nueva (pozas de posible minería aluvial) y posibles deslizamientos, con su área, su incertidumbre y una comparación con la pérdida de bosque de Hansen et al. Lee las imágenes Sentinel-2 L2A directamente desde el registro de datos abiertos de AWS: no hace falta cuenta, clave ni servidor.
 
 Página: https://henryconteron.github.io/cambios-sentinel/
 
@@ -15,17 +15,27 @@ El informe se arma con lo que haya, incluso un solo dato, y sale en PDF o como t
 - **Zona**: rectángulo o polígono dibujado en el mapa, o un GeoJSON o KML (hasta 150 km²).
 - **Escenas**: busca en Earth Search (Element 84) las pasadas de cada periodo, prefiere la Colección 1 de ESA y deja una versión por tesela y fecha. Lee solo los bloques de los COG que tocan la zona.
 - **Nubes**: la clasificación de Sen2Cor más tres pruebas publicadas para los fallos típicos de la Amazonía: el índice de desplazamiento de nubes (Frantz et al., 2018) para no perder la arena de ríos y minas que Sen2Cor marca como nube, las pruebas de nube potencial de Fmask (Zhu y Woodcock, 2012) para los cúmulos que deja como vegetación, y una prueba multitemporal del azul (Hagolle et al., 2010) para la bruma. Luego, compuesto de mediana por periodo.
-- **Cambio**: diferencia de NDVI (o NBR) con umbral robusto (mediana − k·1.4826·MAD), de Otsu o fijo; solo cuenta lo que tenía vegetación antes (NDVI ≥ 0.5) y ya no la tiene después (NDVI < 0.5) o es agua nueva. Clases: suelo desnudo nuevo, en ladera (pendiente de AWS Terrain Tiles), agua nueva (MNDWI) y pérdida parcial. Unidad mínima de mapeo ajustable.
-- **Área e incertidumbre**: área real del píxel (con el factor de escala de UTM), sensibilidad al umbral y una sección para validar con una muestra aleatoria estratificada y estimar el área con intervalo de confianza según Olofsson et al. (2014).
+- **Cambio**: diferencia de NDVI (o NBR) con umbral robusto local o de una referencia estable (mediana − k·1.4826·MAD), de Otsu o fijo. Solo cuenta lo que tenía vegetación antes (NDVI ≥ 0.5) y ya no la tiene después (NDVI < 0.5) o es agua nueva. Clases: suelo desnudo nuevo, en ladera (pendiente de AWS Terrain Tiles), agua nueva (MNDWI) y pérdida parcial. Unidad mínima de mapeo ajustable.
+- **Área e incertidumbre**: área real del píxel (con el factor de escala de UTM), sensibilidad al umbral y una sección para validar con una muestra aleatoria estratificada y estimar el área según Olofsson et al. (2014). El intervalo destacado es de credibilidad con previa de Jeffreys. La aproximación normal se muestra por separado.
 - **Comparación** con Hansen et al. (Global Forest Change v1.12, pérdida por año).
 - **Exporta** los parches de cambio en GeoJSON (con el área de cada clase), un CSV con el resumen y los parámetros, una lámina PNG (antes, después, cambio, leyenda, escala y norte), el mapa de clases en GeoTIFF y un enlace con la zona y los parámetros.
 
 **Cómo se calcula** tiene las ecuaciones, los supuestos, la verificación y las referencias con DOI.
 
+## Si cambió la mayor parte de la zona
+
+El corte robusto local presupone que predomina el terreno estable. Si predomina la pérdida, incluso puede marcar cero. Conserva tu zona de estudio y sigue estos pasos.
+
+1. En **La zona**, abre la referencia estable y dibuja o importa otro polígono, separado de la zona. Elige de antemano un lugar de estabilidad conocida con vegetación y estacionalidad comparables, cubierto por las mismas imágenes.
+2. En **Las imágenes**, vuelve a comparar. La referencia activa añade una segunda lectura de las pasadas aceptadas. Debe aportar al menos 50 píxeles con vegetación inicial, sin agua inicial y con datos de ambos periodos. Si no sirve, el cálculo se detiene.
+3. En **El cambio**, revisa la mediana, la dispersión y las transiciones de la referencia. Contrasta los cuatro cortes con el mismo tamaño mínimo de parche. El área se cuenta solo dentro de tu zona. Una referencia con otro ciclo estacional puede simular una pérdida generalizada. Cada parche es una hipótesis.
+4. Al copiar el enlace se incluyen las coordenadas de la referencia activa. El resumen CSV y los parches GeoJSON incluyen sus estadísticas. Cambiar de zona elimina la referencia.
+
 ## Verificación
 
 ```
-node tests/pruebas.js          # 181 pruebas del núcleo, sin red
+node tests/pruebas.js          # 186 pruebas del núcleo, sin red
+node tests/referencia.cjs      # cambio mayoritario y referencia independiente, sin red
 node tests/pruebas.js --red    # + 4 con datos reales de AWS (necesita pngjs en NODE_PATH)
 npx http-server -p 8125 .      # y en otra terminal:
 node tests/interfaz.js         # 18 pruebas de la página completa en Chrome sin ventana (puppeteer)
@@ -35,7 +45,7 @@ node tests/interfaz.js         # 18 pruebas de la página completa en Chrome sin
 - **Datos**: el desplazamiento de reflectancia se comprobó con los números digitales de tres versiones de la misma escena (tesela 17MRU, 13 oct 2021). En la colección `sentinel-2-l2a` de Earth Search, los ítems con `earthsearch:boa_offset_applied = true` ya traen restado el desplazamiento aunque sus metadatos digan −0.1; la Colección 1 no.
 - **Geometría**: malla, máscara, reproyección entre zonas UTM, factor de escala, lectura de ventanas, componentes conexos y paso a polígonos (área exacta, anillos simples y bien orientados) con casos sintéticos.
 - **Minería en Yutzupino (Napo)**: con el ejemplo de la página (sep–oct 2021 frente a abr–sep 2022) marca 60.3 ha en el frente minero (31.8 de suelo desnudo, 3.3 de agua, 25.2 de pérdida parcial; corrida en la página publicada el 20 de diciembre de 2026, puede variar un poco si Earth Search cambia su catálogo). MAAP #151 reportó 70 ha nuevas entre octubre de 2021 y enero de 2022 con imágenes Planet; no miden exactamente lo mismo (ver la metodología), pero la ubicación y el orden de magnitud coinciden.
-- **Exactitud con una muestra** (136 km² alrededor de Puerto Napo, 150 puntos revisados a ojo): exactitud del usuario del cambio 0.89 (IC 95 % de 0.78 a 0.96). La omisión no quedó acotada con esa muestra: el área corregida sale 207 ha (IC 95 % de 82 a 704) frente a 76.7 ha del mapa. Lo revisé con las mismas imágenes, así que no es una validación independiente.
+- **Exactitud con una muestra** (136 km² alrededor de Puerto Napo, 150 puntos revisados a ojo): exactitud del usuario del cambio 0.89 (credibilidad del 95 % de 0.78 a 0.96). La omisión no quedó acotada con esa muestra: el área corregida sale 207 ha (credibilidad del 95 % de 82 a 704) frente a 76.7 ha del mapa. Lo revisé con las mismas imágenes, así que no es una validación independiente.
 
 ## Límites
 

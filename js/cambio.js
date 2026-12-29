@@ -62,12 +62,36 @@
     return { umbral: lo + (kMejor + 1) * ancho, eta: varT > 0 ? mejor / varT : 0 };
   }
 
+  /* Referencia externa. Se elige la vegetación por el estado inicial, sin recortar
+   * la cola de descensos según el resultado que se pretende medir. */
+  function referencia(A, B, mascara, par) {
+    var delta = [], inicio = [], total = 0, validos = 0, fuertes = 0, transiciones = 0;
+    for (var i = 0; i < mascara.length; i++) {
+      if (!mascara[i]) continue;
+      total++;
+      var v = B[par.indice][i] - A[par.indice][i];
+      if (!Number.isFinite(v) || !Number.isFinite(A.ndvi[i]) || !Number.isFinite(B.ndvi[i]) ||
+          !Number.isFinite(A.mndwi[i]) || !Number.isFinite(B.mndwi[i])) continue;
+      validos++;
+      if (A.ndvi[i] < par.vegAntes || A.mndwi[i] > par.aguaMNDWI) continue;
+      inicio.push(A.ndvi[i]); delta.push(v);
+      if (B.ndvi[i] < par.sueloNDVI || B.mndwi[i] > par.aguaMNDWI) fuertes++;
+      if (B.ndvi[i] < par.vegDespues || B.mndwi[i] > par.aguaMNDWI) transiciones++;
+    }
+    if (delta.length < 50) throw new Error("La referencia necesita 50 píxeles con vegetación inicial y datos en ambos periodos. Hay " + delta.length + ".");
+    if (fuertes * 2 >= delta.length) throw new Error("La referencia no parece estable. Al menos la mitad de su vegetación inicial pasa a NDVI de suelo o a agua. Elige otra.");
+    var r = robusta(delta);
+    return { indice: par.indice, n: r.n, total: total, validos: validos, mediana: r.mediana, sigmaRobusta: r.sigmaRobusta,
+      ndviAntes: cuantil(Float32Array.from(inicio).sort(), 0.5), transiciones: transiciones };
+  }
+
   /* ---------- detección ---------- */
   /* entradas: {A, B} con índices (Float32: ndvi, nbr, mndwi, bsi...) de cada periodo; `zona` Uint8 (1 = en la
    * zona y con datos en ambos periodos); `pendiente` Float32 en grados (opcional).
    * Parámetros (con sus valores por defecto):
    *   indice "ndvi" | "nbr"   índice cuya diferencia d = I_B − I_A se umbraliza
    *   metodo "robusto"        z = (d − mediana)/(1.4826·MAD) ≤ −k  (k = 3)
+   *          "referencia"     mediana y dispersión de una zona independiente
    *          "otsu"           d ≤ umbral de Otsu sobre d
    *          "fijo"           d ≤ umbralFijo
    *   vegAntes 0.5            NDVI_A mínimo: había vegetación (Sobrino et al., 2004: NDVI > 0.5 vegetación plena)
@@ -82,7 +106,8 @@
     var n = w * h, IA = A[par.indice], IB = B[par.indice];
     var d = new Float32Array(n).fill(NaN), lista = [];
     for (var i = 0; i < n; i++) {
-      if (!zona[i]) continue;
+      if (!zona[i] || !Number.isFinite(A.ndvi[i]) || !Number.isFinite(B.ndvi[i]) ||
+          !Number.isFinite(A.mndwi[i]) || !Number.isFinite(B.mndwi[i])) continue;
       var v = IB[i] - IA[i];
       if (isFinite(v)) { d[i] = v; lista.push(v); }
     }
@@ -92,19 +117,35 @@
     var umbral;
     if (par.metodo === "otsu") umbral = ot.umbral;
     else if (par.metodo === "fijo") umbral = par.umbralFijo;
-    else umbral = est.mediana - par.k * est.sigmaRobusta;
-    var clase = new Uint8Array(n).fill(SIN_DATOS), omitidos = 0;
+    else if (par.metodo === "referencia") {
+      var ref = par.referencia;
+      if (!ref || ref.indice !== par.indice || !(ref.n >= 50) || !Number.isFinite(ref.mediana) ||
+          !Number.isFinite(ref.sigmaRobusta) || ref.sigmaRobusta < 0)
+        throw new Error("Falta una referencia estable válida para este índice.");
+      umbral = ref.mediana - par.k * ref.sigmaRobusta;
+      if (!Number.isFinite(umbral) || umbral > 0)
+        throw new Error("La referencia da un corte positivo o inválido para buscar pérdidas. Revisa las fechas y la zona de referencia.");
+    } else umbral = est.mediana - par.k * est.sigmaRobusta;
+    var r = clasificar(A, B, zona, w, h, par, pendiente, d, umbral);
+    return { clase: r.clase, d: d, umbral: umbral, estad: { mediana: est.mediana, sigmaRobusta: est.sigmaRobusta, media: est.media, desv: est.desv, n: est.n, p01: est.p01, p99: est.p99 }, otsu: ot,
+      quitadosUMC: r.quitados, omitidos: r.omitidos, mayoriaFuera: par.metodo === "robusto" && r.candidatosFuera > lista.length / 2,
+      parches: r.parches, parametros: par, ordenado: est.ordenado };
+  }
+
+  function clasificar(A, B, zona, w, h, par, pendiente, d, umbral) {
+    var n = w * h, clase = new Uint8Array(n).fill(SIN_DATOS), omitidos = 0, candidatosFuera = 0;
     for (var j = 0; j < n; j++) {
       if (!zona[j] || !isFinite(d[j])) continue;
       clase[j] = 0;
-      if (!(d[j] <= umbral)) {
-        // Vegetación que pasó a suelo desnudo y aun así quedó fuera: el umbral es demasiado estricto.
-        if (A.ndvi[j] >= par.vegAntes && B.ndvi[j] < par.sueloNDVI) omitidos++;
-        continue;
-      }
       var nA = A.ndvi[j], nB = B.ndvi[j], wB = B.mndwi[j], wA = A.mndwi[j];
       if (!(nA >= par.vegAntes)) continue;
       var aguaNueva = wB > par.aguaMNDWI && !(wA > par.aguaMNDWI);
+      if (!(d[j] <= umbral)) {
+        // El diagnóstico de mayoría incluye también la pérdida parcial y el agua nueva.
+        if (nB < par.sueloNDVI) omitidos++;
+        if (aguaNueva || nB < par.vegDespues) candidatosFuera++;
+        continue;
+      }
       if (!aguaNueva && !(nB < par.vegDespues)) continue;
       if (aguaNueva) clase[j] = 4;
       else if (nB < par.sueloNDVI) clase[j] = (pendiente && pendiente[j] >= par.pendienteDesl) ? 3 : 2;
@@ -117,13 +158,30 @@
       if (e > 0 && comp.tamanos[e] < par.umcPx) { clase[p] = 0; quitados++; }
     }
     for (var q = 1; q < comp.tamanos.length; q++) if (comp.tamanos[q] >= par.umcPx) parches++;
-    return { clase: clase, d: d, umbral: umbral, estad: { mediana: est.mediana, sigmaRobusta: est.sigmaRobusta, media: est.media, desv: est.desv, n: est.n, p01: est.p01, p99: est.p99 }, otsu: ot, quitadosUMC: quitados, omitidos: omitidos, parches: parches, parametros: par, ordenado: est.ordenado };
+    return { clase: clase, quitados: quitados, omitidos: omitidos, candidatosFuera: candidatosFuera, parches: parches };
+  }
+
+  // Reutiliza los deltas de la zona. La UMC se aplica igual en las cuatro filas.
+  function contraste(A, B, zona, w, h, resultado, pendiente) {
+    var p = resultado.parametros;
+    var cortes = [
+      ["referencia", "Referencia estable", resultado.umbral],
+      ["robusto", "Robusto local", resultado.estad.mediana - p.k * resultado.estad.sigmaRobusta],
+      ["otsu", "Otsu", resultado.otsu.umbral],
+      ["fijo", "Fijo", p.umbralFijo]
+    ];
+    return cortes.map(function (fila, i) {
+      var clase = i === 0 ? resultado.clase : clasificar(A, B, zona, w, h, p, pendiente, resultado.d, fila[2]).clase;
+      var px = 0;
+      for (var j = 0; j < clase.length; j++) if (clase[j] >= 1 && clase[j] <= 4) px++;
+      return { metodo: fila[0], nombre: fila[1], umbral: fila[2], pixeles: px };
+    });
   }
 
   /* Área perdida para varios umbrales (sensibilidad), sin la UMC, sobre las mismas reglas. */
   function sensibilidad(A, B, zona, w, h, par, pendiente, umbrales) {
     return umbrales.map(function (u) {
-      var r = detectar(A, B, zona, w, h, Object.assign({}, par, { metodo: "fijo", umbralFijo: u }), pendiente);
+      var r = detectar(A, B, zona, w, h, Object.assign({}, par, { metodo: "fijo", umbralFijo: u, umcPx: 1 }), pendiente);
       var c = 0; for (var i = 0; i < r.clase.length; i++) if (r.clase[i] >= 1 && r.clase[i] <= 4) c++;
       return { umbral: u, pixeles: c };
     });
@@ -272,5 +330,5 @@
     return ext.map(function (e) { return { exterior: e.anillo, hoyos: e.hoyos, areaPx: e.area - e.hoyos.reduce(function (s, hh) { return s - areaFirmada(hh); }, 0) }; });
   }
 
-  return { CLASES: CLASES, SIN_DATOS: SIN_DATOS, cuantil: cuantil, robusta: robusta, otsu: otsu, detectar: detectar, sensibilidad: sensibilidad, componentes: componentes, poligonizar: poligonizar, areaFirmada: areaFirmada };
+  return { CLASES: CLASES, SIN_DATOS: SIN_DATOS, cuantil: cuantil, robusta: robusta, otsu: otsu, referencia: referencia, contraste: contraste, detectar: detectar, sensibilidad: sensibilidad, componentes: componentes, poligonizar: poligonizar, areaFirmada: areaFirmada };
 });
