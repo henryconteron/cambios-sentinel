@@ -26,4 +26,5 @@ jobs:
       - name: Página completa en Chrome
         run: |
           node tests/version.cjs
+          node tests/sinconexion.cjs
           node tests/pagina.mjs

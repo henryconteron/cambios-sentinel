@@ -1,0 +1,38 @@
+{
+  "name": "Cambios en el terreno con Sentinel-2",
+  "short_name": "Cambios S2",
+  "description": "Compara imágenes Sentinel-2 de dos periodos en una zona que dibujas y marca suelo desnudo nuevo, agua nueva (pozas de minería) y posibles deslizamientos, con el área y su incertidumbre.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#5fae5a",
+  "icons": [
+    {
+      "src": "img/icono-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "img/icono-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "img/icono-lleno-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "img/icono.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+name: Algo falla
+description: La página se traba, no lee un dato o se ve mal
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Los issues son públicos. No pegues coordenadas ni datos que no quieras divulgar."
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Qué hiciste y qué pasó
+      placeholder: Pegué la tabla, toqué «Ver el informe» y…
+    validations: { required: true }
+  - type: textarea
+    id: datos
+    attributes:
+      label: Enlace o datos para repetirlo
+      description: El enlace que copia la página, o las líneas que pegaste.
+  - type: input
+    id: equipo
+    attributes:
+      label: Celular o computador, y navegador
+      placeholder: Android, Chrome

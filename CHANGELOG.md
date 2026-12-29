@@ -4,6 +4,7 @@ Lo más reciente va primero. En negrita, lo que puede cambiar un resultado anter
 
 ## Sin publicar
 
+- La página abre sin conexión después de la primera visita y se puede instalar en el celular o en el computador.
 - **El tamaño mínimo de parche se cumple de verdad.** Antes entraban parches un poco menores que el anunciado. En el ejemplo de Yutzupino el área pasa de 60.30 a 59.70 ha, porque dos parches medían 0.2993 ha y el mínimo es 0.3 ha.
 - **El CSV ya no suma como «sin datos» la superficie que queda fuera de tu zona.** En Yutzupino daba 125.6 ha y son 37.4 ha.
 - **Cada píxel usa todas sus bandas de la misma imagen.** Donde la zona cruza dos teselas podían mezclarse.

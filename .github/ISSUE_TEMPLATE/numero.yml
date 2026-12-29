@@ -1,0 +1,24 @@
+name: Un número no cuadra
+description: El resultado difiere de un artículo, de otro programa o de tu cálculo
+labels: [ciencia]
+body:
+  - type: markdown
+    attributes:
+      value: "Los issues son públicos. No pegues coordenadas ni datos que no quieras divulgar."
+  - type: textarea
+    id: entrada
+    attributes:
+      label: Datos de entrada
+      description: El enlace que copia la página, o los valores con sus unidades.
+    validations: { required: true }
+  - type: textarea
+    id: resultado
+    attributes:
+      label: Qué da la página y qué esperabas
+    validations: { required: true }
+  - type: textarea
+    id: fuente
+    attributes:
+      label: Fuente del valor esperado
+      description: Artículo con su DOI y la tabla o ecuación, o el programa y su versión.
+    validations: { required: true }
