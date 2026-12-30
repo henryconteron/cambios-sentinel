@@ -38,7 +38,7 @@
   function otras() { var R = E.res, f = A.fechas(); return R && R.periodos.a.concat(R.periodos.b).join() !== f.join(); }
   function verde() { return "rgb(" + C.ALTERADA.color.join(",") + ")"; }
   // Va aparte del total: bajó, pero después sigue verde.
-  function alterada(html) { var v = A.haDe(E.res.det.alteradaPx); if (!E.res.det.alteradaPx) return ""; return "Aparte, " + (html ? "<b>" + area(v) + " ha</b>" : area(v) + " ha") + " bajaron y siguen verdes: una tala que ya rebrota, un pasto, un cultivo o un daño parcial. No suman al total."; }
+  function alterada(html) { var v = A.haDe(E.res.det.alteradaPx); if (!E.res.det.alteradaPx) return ""; return "Aparte, " + (html ? "<b>" + area(v) + " ha</b>" : area(v) + " ha") + " bajaron y siguen verdes: una tala que ya rebrota, un pasto, un cultivo o un daño parcial. No suman al total." + (v > ha() ? " Aquí son más que la pérdida, como pasa en zonas de fincas: ahí el total se queda corto." : ""); }
   function ha(k) { var c = A.conteos(E.res.det.clase); return k ? A.haDe(c[k]) : A.haDe(c[1] + c[2] + c[3] + c[4]); }
 
   // ---------------------------------------------------------------- dibujos
