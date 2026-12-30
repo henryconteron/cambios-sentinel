@@ -63,10 +63,11 @@
     }).join("\n") + "\n";
   }
 
-  /* GeoTIFF de un byte con la clase (0 sin cambio, 1–4 clases, 255 sin datos), en la proyección UTM de la
-   * malla. Usa el escritor de geotiff.js. */
-  function geotiffClase(GT, clase, m) {
-    return GT.writeArrayBuffer(clase, {
+  /* GeoTIFF de un byte con la clase (0 sin cambio, 1–4 pérdida, 5 bajó y sigue verde, 255 sin datos), en la
+   * proyección UTM de la malla. Usa el escritor de geotiff.js. */
+  function geotiffClase(GT, clase, m, alterada) {
+    var valores = alterada ? clase.map(function (c, i) { return c === 0 && alterada[i] ? 5 : c; }) : clase;
+    return GT.writeArrayBuffer(valores, {
       height: m.h, width: m.w,
       ModelPixelScale: [m.res, m.res, 0],
       ModelTiepoint: [0, 0, 0, m.x0, m.y0, 0],

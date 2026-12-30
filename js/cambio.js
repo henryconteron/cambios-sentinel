@@ -14,6 +14,8 @@
     { id: 4, clave: "agua", nombre: "Agua nueva (pozas, posible minería aluvial)", color: [30, 120, 255] }
   ];
   var SIN_DATOS = 255;
+  /* Vegetación que bajó y sigue verde. No es una clase de pérdida: va aparte y no suma al total. */
+  var ALTERADA = { id: 5, clave: "alterada", nombre: "Bajó y sigue verde", color: [110, 225, 190] };
 
   /* ---------- estadística ---------- */
   function cuantil(ordenado, p) {
@@ -100,9 +102,10 @@
    *   sueloNDVI 0.2           NDVI_B < 0.2: suelo desnudo (Sobrino et al., 2004)
    *   aguaMNDWI 0             MNDWI_B > 0: agua (Xu, 2006)
    *   pendienteDesl 20        grados; suelo nuevo sobre esa pendiente = posible deslizamiento
-   *   umcPx                   unidad mínima de mapeo en píxeles (parches más chicos se descartan) */
+   *   umcPx                   unidad mínima de mapeo en píxeles (parches más chicos se descartan)
+   *   caidaNBR 0.1            caída mínima del NBR para «bajó y sigue verde» (Key y Benson, 2006: desde 0.1 hay daño) */
   function detectar(A, B, zona, w, h, par, pendiente) {
-    par = Object.assign({ indice: "ndvi", metodo: "robusto", k: 3, umbralFijo: -0.3, vegAntes: 0.5, vegDespues: 0.5, sueloNDVI: 0.2, aguaMNDWI: 0, pendienteDesl: 20, umcPx: 30 }, par || {});
+    par = Object.assign({ indice: "ndvi", metodo: "robusto", k: 3, umbralFijo: -0.3, vegAntes: 0.5, vegDespues: 0.5, sueloNDVI: 0.2, aguaMNDWI: 0, pendienteDesl: 20, umcPx: 30, caidaNBR: 0.1 }, par || {});
     var n = w * h, IA = A[par.indice], IB = B[par.indice];
     var d = new Float32Array(n).fill(NaN), lista = [];
     for (var i = 0; i < n; i++) {
@@ -126,8 +129,8 @@
       if (!Number.isFinite(umbral) || umbral > 0)
         throw new Error("La referencia da un corte positivo o inválido para buscar pérdidas. Revisa las fechas y la zona de referencia.");
     } else umbral = est.mediana - par.k * est.sigmaRobusta;
-    var r = clasificar(A, B, zona, w, h, par, pendiente, d, umbral);
-    return { clase: r.clase, d: d, umbral: umbral, estad: { mediana: est.mediana, sigmaRobusta: est.sigmaRobusta, media: est.media, desv: est.desv, n: est.n, p01: est.p01, p99: est.p99 }, otsu: ot,
+    var r = clasificar(A, B, zona, w, h, par, pendiente, d, umbral), alt = par.sinAlteradas ? { mascara: null, pixeles: 0 } : alteradas(A, B, r.clase, d, umbral, w, h, par);
+    return { clase: r.clase, alterada: alt.mascara, alteradaPx: alt.pixeles, d: d, umbral: umbral, estad: { mediana: est.mediana, sigmaRobusta: est.sigmaRobusta, media: est.media, desv: est.desv, n: est.n, p01: est.p01, p99: est.p99 }, otsu: ot,
       quitadosUMC: r.quitados, omitidos: r.omitidos, mayoriaFuera: par.metodo === "robusto" && r.candidatosFuera > lista.length / 2,
       parches: r.parches, parametros: par, ordenado: est.ordenado };
   }
@@ -161,6 +164,24 @@
     return { clase: clase, quitados: quitados, omitidos: omitidos, candidatosFuera: candidatosFuera, parches: parches };
   }
 
+  /* Había vegetación, su índice cayó más que el umbral y el NBR bajó 0.1 o más, pero el NDVI de después sigue por
+   * encima del límite de pérdida. Es lo que deja una tala que ya rebrota, y también un pasto, un cultivo o un daño
+   * parcial. El rebrote recupera el NDVI en meses y el NBR más despacio, porque el infrarrojo de onda corta ve la
+   * estructura y el agua de la copa. El parche se mide junto con la pérdida que toca. */
+  function alteradas(A, B, clase, d, umbral, w, h, par) {
+    var n = w * h, m = new Uint8Array(n), px = 0;
+    for (var i = 0; i < n; i++) {
+      if (clase[i] >= 1 && clase[i] <= 4) { m[i] = 2; continue; }
+      if (clase[i] !== 0 || !(A.ndvi[i] >= par.vegAntes) || !(d[i] <= umbral)) continue;
+      if (B.nbr && A.nbr && B.nbr[i] - A.nbr[i] <= -par.caidaNBR) m[i] = 1;
+    }
+    var comp = componentes(m, w, h, function (c) { return c > 0; });
+    for (var j = 0; j < n; j++) {
+      if (m[j] === 1 && comp.tamanos[comp.etiquetas[j]] >= par.umcPx) { m[j] = 1; px++; } else m[j] = 0;
+    }
+    return { mascara: m, pixeles: px };
+  }
+
   // Reutiliza los deltas de la zona. La UMC se aplica igual en las cuatro filas.
   function contraste(A, B, zona, w, h, resultado, pendiente) {
     var p = resultado.parametros;
@@ -181,7 +202,7 @@
   /* Área perdida para varios umbrales (sensibilidad), sin la UMC, sobre las mismas reglas. */
   function sensibilidad(A, B, zona, w, h, par, pendiente, umbrales) {
     return umbrales.map(function (u) {
-      var r = detectar(A, B, zona, w, h, Object.assign({}, par, { metodo: "fijo", umbralFijo: u, umcPx: 1 }), pendiente);
+      var r = detectar(A, B, zona, w, h, Object.assign({}, par, { metodo: "fijo", umbralFijo: u, umcPx: 1, sinAlteradas: true }), pendiente);
       var c = 0; for (var i = 0; i < r.clase.length; i++) if (r.clase[i] >= 1 && r.clase[i] <= 4) c++;
       return { umbral: u, pixeles: c };
     });
@@ -330,5 +351,5 @@
     return ext.map(function (e) { return { exterior: e.anillo, hoyos: e.hoyos, areaPx: e.area - e.hoyos.reduce(function (s, hh) { return s - areaFirmada(hh); }, 0) }; });
   }
 
-  return { CLASES: CLASES, SIN_DATOS: SIN_DATOS, cuantil: cuantil, robusta: robusta, otsu: otsu, referencia: referencia, contraste: contraste, detectar: detectar, sensibilidad: sensibilidad, componentes: componentes, poligonizar: poligonizar, areaFirmada: areaFirmada };
+  return { CLASES: CLASES, ALTERADA: ALTERADA, SIN_DATOS: SIN_DATOS, cuantil: cuantil, robusta: robusta, otsu: otsu, referencia: referencia, contraste: contraste, detectar: detectar, sensibilidad: sensibilidad, componentes: componentes, poligonizar: poligonizar, areaFirmada: areaFirmada };
 });

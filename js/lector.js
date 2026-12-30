@@ -115,9 +115,34 @@
 
   var SIN_DATO = -32768;
 
+  /* ¿Los ND de este ítem ya traen restado el desplazamiento de −0.1? Earth Search lo marca en cada ítem de
+   * sentinel-2-l2a, pero en parte de 2022 la marca dice que no cuando sí. Restarlo otra vez deja reflectancias
+   * negativas (NDVI > 1), así que no se confía en la marca: se mide. En vegetación la reflectancia del rojo
+   * está muy por debajo de 0.1; si el 5 % más oscuro queda bajo cero al restar, ya estaba restado.
+   * Se mira primero la zona y, si no hay vegetación despejada suficiente, cinco ventanas de 3 km de la tesela.
+   * Deja en it.desplazamiento "corregido", "comprobado" o "sin comprobar"; estas últimas no se usan. */
+  var MIN_VEG = 1000;
+  async function yaRestado(it, m) {
+    var rojo = it.recursos.red, scl = it.recursos.scl;
+    if (it.coleccion !== "sentinel-2-l2a" || !rojo || !scl || !(rojo.offset < 0)) return false;
+    if (!it.desplazamiento) {
+      var I = (await abrir(rojo.href)).info, mallas = [m], p5 = null;
+      [[.5, .5], [.25, .25], [.75, .75], [.25, .75], [.75, .25]].forEach(function (q) {
+        mallas.push({ epsg: I.epsg, res: 10, w: 300, h: 300, x0: I.ox + Math.round(q[0] * I.w * I.rx / 60) * 60 - 1500, y0: I.oy + Math.round(q[1] * I.h * I.ry / 60) * 60 + 1500 });
+      });
+      for (var k = 0; k < mallas.length && p5 == null; k++) {
+        var s = await leerEnMalla(scl.href, mallas[k], { relleno: 0 }), r = await leerEnMalla(rojo.href, mallas[k], { relleno: 0 }), v = [];
+        for (var i = 0; i < s.length; i++) if (s[i] === 4 && r[i]) v.push(r[i]);
+        if (v.length >= MIN_VEG) p5 = Float64Array.from(v).sort()[Math.floor(0.05 * (v.length - 1))];
+      }
+      it.desplazamiento = p5 == null ? "sin comprobar" : p5 * rojo.escala + rojo.offset < 0 ? "corregido" : "comprobado";
+    }
+    return it.desplazamiento === "corregido";
+  }
+
   /* Lee una pasada (una o varias teselas del mismo día). Las bandas espectrales salen como reflectancia
    * de superficie × 10 000 en Int16 (con el offset de cada ítem ya aplicado; SIN_DATO = −32768) y la
-   * capa SCL como Uint8 (0 = sin dato). Si la zona cruza dos teselas, el primer valor válido gana. */
+   * capa SCL como Uint8 (0 = sin dato). El offset se omite si la imagen ya lo trae restado. Si la zona cruza dos teselas, el primer valor válido gana. */
   async function leerPasada(itemsDelDia, m, claves, alAvanzar) {
     var n = m.w * m.h, salida = {}, cubierto = new Uint8Array(n);
     for (var k = 0; k < claves.length; k++) {
@@ -125,13 +150,14 @@
     }
     // Elegir la misma tesela para todas las bandas y SCL del píxel.
     for (var t = 0; t < itemsDelDia.length; t++) {
-      var valido = new Uint8Array(n).fill(1);
+      var valido = new Uint8Array(n).fill(1), restado = await yaRestado(itemsDelDia[t], m);
+      if (itemsDelDia[t].desplazamiento === "sin comprobar") continue;
       for (var u = 0; u < claves.length; u++) {
         var clave = claves[u], arr = salida[clave];
         var rec = itemsDelDia[t].recursos[clave];
         var nd = rec.nodata != null ? rec.nodata : 0;
         var dn = await leerEnMalla(rec.href, m, { relleno: nd });
-        var esc = rec.escala * 10000, off = rec.offset * 10000;
+        var esc = rec.escala * 10000, off = restado ? 0 : rec.offset * 10000;
         for (var j = 0; j < n; j++) {
           if (cubierto[j] || !valido[j]) continue;
           if (dn[j] === nd) { valido[j] = 0; continue; }
@@ -150,5 +176,5 @@
 
   function bytesLeidos() { return bytes; }
 
-  return { configurar: configurar, abrir: abrir, olvidar: olvidar, reintentar: reintentar, leerEnMalla: leerEnMalla, leerPasada: leerPasada, SIN_DATO: SIN_DATO, bytesLeidos: bytesLeidos };
+  return { configurar: configurar, abrir: abrir, olvidar: olvidar, reintentar: reintentar, leerEnMalla: leerEnMalla, leerPasada: leerPasada, yaRestado: yaRestado, SIN_DATO: SIN_DATO, bytesLeidos: bytesLeidos };
 });

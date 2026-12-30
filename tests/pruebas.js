@@ -177,6 +177,17 @@ titulo("cambio");
   const sens = cambio.sensibilidad(A, B, zona, w, h, {}, pend, [-0.9, -0.3, -0.1]);
   bien(sens[0].pixeles <= sens[1].pixeles && sens[1].pixeles <= sens[2].pixeles, "sensibilidad monótona con el umbral");
   bien(d.omitidos === 0, "sin omisiones cuando el cambio ocupa una parte pequeña de la zona");
+  // Bajó y sigue verde: NDVI de 0.85 a 0.62. Con el NBR igual es bruma; si el NBR también cae, rebrote o daño.
+  bien(d.alteradaPx === 0, "la bruma, con el NBR igual, no se marca como alterada");
+  const An = Object.assign({}, A, { nbr: new Float32Array(n).fill(0.6) }), Bn = Object.assign({}, B, { ndvi: B.ndvi.slice(), nbr: new Float32Array(n).fill(0.6) });
+  const bloque = (x0, x1, y0, y1, nd, nb) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { Bn.ndvi[y * w + x] = nd; Bn.nbr[y * w + x] = nb; } };
+  bloque(20, 30, 25, 35, 0.62, 0.4);                       // 100 px: tala que ya rebrota
+  bloque(33, 36, 36, 38, 0.62, 0.4);                       // 6 px sueltos: bajo la unidad mínima
+  bloque(15, 17, 5, 15, 0.62, 0.4);                        // 20 px pegados al suelo nuevo: borde del claro
+  bloque(52, 58, 20, 26, 0.62, 0.52);                      // el NBR baja solo 0.08
+  const dn = cambio.detectar(An, Bn, zona, w, h, { umcPx: 10 }, pend), en = (x, y) => dn.alterada[y * w + x];
+  bien(dn.alteradaPx === 120 && en(25, 30) === 1 && en(16, 10) === 1 && !en(34, 36) && !en(55, 22), "bajó y sigue verde: parche y borde sí; suelto y NBR leve no (" + dn.alteradaPx + " px)");
+  bien(dn.clase.every((c, i) => c === d.clase[i]), "y las clases de pérdida no cambian");
   // cambio en el 60 % de la zona: la mediana ya es cambio y el umbral robusto no sirve
   const A6 = { ndvi: new Float32Array(n), mndwi: new Float32Array(n).fill(-0.5) }, B6 = { ndvi: new Float32Array(n), mndwi: new Float32Array(n).fill(-0.5) };
   for (let i = 0; i < n; i++) { A6.ndvi[i] = 0.8 + 0.02 * normal(); B6.ndvi[i] = (i < 0.6 * n ? 0.1 : 0.8) + 0.02 * normal(); }
@@ -253,6 +264,8 @@ titulo("dem");
 titulo("hansen");
 {
   bien(hansen.nombreTesela(-77.8, -1.05) === "00N_080W" && hansen.nombreTesela(-78.5, 0.3) === "10N_080W" && hansen.nombreTesela(-90.5, -0.7) === "00N_100W", "nombres de teselas");
+  const ta = hansen.comparar(Uint8Array.of(2, 0, 0, 0), Uint8Array.of(22, 22, 22, 5), Uint8Array.of(1, 1, 1, 1), 2021, 2022, Uint8Array.of(0, 1, 0, 1));
+  bien(ta.soloHansen === 2 && ta.hansenAlterada === 1, "lo que solo marca Hansen y sigue verde");
   const t = hansen.comparar(Uint8Array.of(2, 2, 0, 0, 255), Uint8Array.of(21, 0, 22, 5, 21), Uint8Array.of(1, 1, 1, 1, 1), 2021, 2022);
   bien(t.ambos === 1 && t.soloMapa === 1 && t.soloHansen === 1 && t.ninguno === 1, "tabla de concordancia");
 }

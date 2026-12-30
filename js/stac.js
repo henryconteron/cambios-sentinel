@@ -21,7 +21,8 @@
    * Excepción comprobada con los datos: en la colección sentinel-2-l2a, los ítems reprocesados con
    * earthsearch:boa_offset_applied = true ya traen restado el desplazamiento en los ND, aunque su
    * raster:bands siga diciendo −0.1 (los ND de S2A_17MRU_20211013_1 coinciden con los de la versión
-   * 03.01 sin desplazamiento, y los de la Colección 1 del mismo día son 1000 más altos). */
+   * 03.01 sin desplazamiento, y los de la Colección 1 del mismo día son 1000 más altos). La marca false no
+   * es de fiar en parte de 2022: lector.yaRestado la comprueba con la imagen. */
   function normalizarItem(it, coleccion) {
     var p = it.properties || {};
     var yaAplicado = p["earthsearch:boa_offset_applied"] === true;

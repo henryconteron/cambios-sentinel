@@ -44,5 +44,20 @@ test('D4 rechazar banda sin URL',!st.normalizarItem(bad).completo,st.normalizarI
  const tile=(red,nir)=>({recursos:Object.fromEntries(Object.entries({red,nir}).map(([k,v])=>[k,{href:String(v),escala:.0001,offset:0,nodata:0}]))});
  const b=await l.leerPasada([tile(0,2100),tile(700,3300)],{w:1,h:1,x0:0,y0:10,res:10,epsg:32717},['red','nir']);
  test('D1 no mezclar teselas para el mismo píxel',b.red[0]===700&&b.nir[0]===3300,b);
+ // Desplazamiento de −0.1: la marca del catálogo no basta, decide la imagen (vegetación = SCL 4).
+ const lado=40,cam=(v)=>({getOrigin:()=>[0,400],getResolution:()=>[10,-10],getWidth:()=>lado,getHeight:()=>lado,getGeoKeys:()=>({ProjectedCSTypeGeoKey:32718}),
+  readRasters:async({window:w})=>[new Uint16Array((w[2]-w[0])*(w[3]-w[1])).fill(v)]});
+ l.olvidar();l.configurar({fromUrl:async u=>({getImage:async()=>cam(+u.split('/')[1])})},{esperas:[]});
+ const escena=(red,nir,scl,col='sentinel-2-l2a',off=-.1)=>({coleccion:col,recursos:{red:{href:'r/'+red,escala:.0001,offset:off,nodata:0},nir:{href:'n/'+nir,escala:.0001,offset:off,nodata:0},scl:{href:'s/'+scl,escala:1,offset:0,nodata:0}}});
+ const g40={w:lado,h:lado,x0:0,y0:400,res:10,epsg:32718},leer=async(...a)=>{const it=escena(...a),b=await l.leerPasada([it],g40,['red','nir','scl']);return [b.red[0],b.nir[0],it.desplazamiento]};
+ const igual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ let z1=await leer(280,3100,4),z2=await leer(1500,4300,4),z3=await leer(281,3100,8),z4=await leer(282,3100,4,'sentinel-2-c1-l2a'),z5=await leer(283,3100,4,'sentinel-2-l2a',0);
+ test('R1 ya restado aunque la marca diga que no',igual(z1,[280,3100,'corregido']),z1);
+ test('R1 se resta cuando de verdad falta',igual(z2,[500,3300,'comprobado']),z2);
+ test('R1 lo que no se puede comprobar no se usa',igual(z3,[l.SIN_DATO,l.SIN_DATO,'sin comprobar']),z3);
+ test('R1 la Colección 1 no se toca',igual(z4,[-718,2100,undefined]),z4);
+ test('R1 sin desplazamiento no se mide',igual(z5,[283,3100,undefined]),z5);
+ const it6=escena(284,3100,4),s6=await l.leerPasada([it6],g40,['scl','red']),c6=await l.leerPasada([it6],{...g40,w:20,h:20,res:20},['nir']);
+ test('R1 la decisión vale para las bandas de 20 m',s6.red[0]===284&&c6.nir[0]===3100,[s6.red[0],c6.nir[0]]);
  console.log(n-mal+'/'+n);if(mal)process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1});

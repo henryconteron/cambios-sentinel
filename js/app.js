@@ -469,10 +469,13 @@
         });
         if (turno !== revision) return;
       }
+      var brillo = { corregido: [], "sin comprobar": [] };
+      ["A", "B"].forEach(function (P) { comp[P].detalle.forEach(function (d, i) { pas[P][i].items.forEach(function (it) { if (brillo[it.desplazamiento] && (d.usada || it.desplazamiento !== "corregido")) brillo[it.desplazamiento].push(it.id); }); }); });
       var n = m.w * m.h, I = {};
       progreso((total + 0.2) / (total + 2), "Calculando índices");
       ["A", "B"].forEach(function (P) { I[P] = {}; ["ndvi", "nbr", "mndwi"].forEach(function (k) { I[P][k] = proc.calcularIndice(k, comp[P].bandas, n); }); });
       var pend = null, loss = null, avisos = avisoCatalogo ? [avisoCatalogo] : [];
+      if (brillo["sin comprobar"].length) avisos.push("No se usó " + brillo["sin comprobar"].join(", ") + ": no hay vegetación despejada para comprobar el ajuste de brillo que declara el catálogo.");
       if (par.dem) {
         progreso((total + 0.5) / (total + 2), "Pendiente del terreno");
         try { pend = (await dem.elevacionEnMalla(m, cargarTesela)).pendiente; } catch (e) { avisos.push("No se pudo calcular la pendiente (" + e.message + "): no se separan posibles deslizamientos."); }
@@ -485,7 +488,7 @@
         try { loss = await hansen.leerEnMalla(m); } catch (e) { avisos.push("No se pudo leer Hansen et al. (" + e.message + ")."); }
       }
       if (turno !== revision) return;
-      est.res = { m: m, comp: comp, I: I, externa: externa, pend: pend, loss: loss, pasadas: pas, avisos: avisos, periodos: { a: [$("a-desde").value, $("a-hasta").value], b: [$("b-desde").value, $("b-hasta").value] }, opcionesNubes: opcionesNubes };
+      est.res = { m: m, comp: comp, I: I, externa: externa, pend: pend, loss: loss, pasadas: pas, avisos: avisos, corregidas: brillo.corregido, periodos: { a: [$("a-desde").value, $("a-hasta").value], b: [$("b-desde").value, $("b-hasta").value] }, opcionesNubes: opcionesNubes };
       progreso(1, "Listo");
       redetectar();
       setTimeout(function () { if (turno === revision) $("progreso").classList.add("oculto"); }, 1200);
@@ -573,6 +576,7 @@
       } else if (tipo === "cambio") {
         var c = R.det.clase[i];
         if (c >= 1 && c <= 4) { var cc = cambio.CLASES[c].color; out[o] = cc[0]; out[o + 1] = cc[1]; out[o + 2] = cc[2]; out[o + 3] = 255; }
+        else if (R.det.alterada[i]) { var ca = cambio.ALTERADA.color; out[o] = ca[0]; out[o + 1] = ca[1]; out[o + 2] = ca[2]; out[o + 3] = 255; }
         else if (c === 255) { out[o] = 30; out[o + 1] = 30; out[o + 2] = 30; out[o + 3] = 90; }
       }
     }
@@ -653,6 +657,7 @@
     if ($("ver-cambio").checked) {
       h += "<b>Cambio</b>";
       for (var c = 1; c <= 4; c++) h += "<div><i style='background:rgb(" + cambio.CLASES[c].color.join(",") + ")'></i>" + cambio.CLASES[c].nombre + "</div>";
+      h += "<div><i style='background:rgb(" + cambio.ALTERADA.color.join(",") + ")'></i>" + cambio.ALTERADA.nombre + " (no suma)</div>";
       h += "<div><i style='background:rgba(30,30,30,.4)'></i>Sin datos en algún periodo o índice no calculable</div>";
     }
     if (est.capa === "delta") h += "<b>Δ " + est.res.par.indice.toUpperCase() + "</b><div class='barra-color' style='background:linear-gradient(90deg,#c81e1e,#c8c8c8,#1e8c3c)'></div><div class='barra-color-etq'><span>−0.6</span><span>0</span><span>+0.6</span></div>";
@@ -668,7 +673,7 @@
     var c = Math.floor((xy[0] - m.x0) / m.res), f = Math.floor((m.y0 - xy[1]) / m.res);
     if (c < 0 || f < 0 || c >= m.w || f >= m.h || !m.mascara[f * m.w + c]) return;
     var i = f * m.w + c, d = R.det, num = function (v, k) { return isFinite(v) ? fmt(v, k == null ? 3 : k) : "—"; };
-    var cl = d.clase[i], nombre = cl === 255 ? "Sin datos en algún periodo" : cambio.CLASES[cl].nombre;
+    var cl = d.clase[i], nombre = cl === 255 ? "Sin datos en algún periodo" : d.alterada[i] ? cambio.ALTERADA.nombre : cambio.CLASES[cl].nombre;
     var h = "<b>" + nombre + "</b><table class='consulta'>" +
       "<tr><th></th><th class='num'>Antes</th><th class='num'>Después</th></tr>" +
       "<tr><td>NDVI</td><td class='num'>" + num(R.I.A.ndvi[i]) + "</td><td class='num'>" + num(R.I.B.ndvi[i]) + "</td></tr>" +
@@ -686,6 +691,7 @@
   var avisoMayoria = "La mayoría de los píxeles con datos cumple los criterios de vegetación y posible cambio, pero queda fuera del umbral robusto. En La zona elige una referencia estable independiente o contrasta el resultado con Otsu y un umbral fijo.";
   function haDe(px) { return px * est.res.m.areaPixelReal / 1e4; }
   function conteos(clase, mascara) { var c = [0, 0, 0, 0, 0, 0]; for (var i = 0; i < clase.length; i++) { var v = clase[i]; if (v <= 4) c[v]++; else if (v === 255 && (!mascara || mascara[i])) c[5]++; } return c; }
+  function notaBrillo(R) { return "El catálogo marca mal el ajuste de brillo de " + (R.corregidas.length > 1 ? R.corregidas.length + " imágenes" : "una imagen") + " (" + R.corregidas.join(", ") + "). La página lo midió en la vegetación y usa el correcto."; }
   function usadas(comp) { return comp.detalle.filter(function (x) { return x.usada != null ? x.usada : x.resumen.fracUtil >= 0.02; }); }
 
   function notaReferencia(R) {
@@ -717,6 +723,7 @@
     h += "<table class='tabla'><thead><tr><th>Clase</th><th class='num'>ha</th><th class='num'>%</th></tr></thead><tbody>";
     for (var k = 1; k <= 4; k++) h += "<tr><td><i class='muestra-color' style='background:rgb(" + cambio.CLASES[k].color.join(",") + ")'></i>" + cambio.CLASES[k].nombre + "</td><td class='num'>" + fmt(haDe(c[k]), 2) + "</td><td class='num'>" + (perdida ? fmt(100 * c[k] / perdida, 0) : "0") + "</td></tr>";
     h += "</tbody></table>";
+    if (d.alteradaPx) h += "<p><i class='muestra-color' style='background:rgb(" + cambio.ALTERADA.color.join(",") + ")'></i>Aparte, <b>" + fmt(haDe(d.alteradaPx), 2) + " ha</b> bajaron y siguen verdes. Puede ser una tala que ya rebrota, un pasto, un cultivo o un daño parcial. No suman al total: míralas con las capas antes y después, o acerca el periodo «después» a la fecha de la tala.</p>";
     h += "<p class='nota'>Malla UTM " + (m.epsg % 100) + (m.epsg > 32700 ? "S" : "N") + " (EPSG:" + m.epsg + "). Área contada en el mapa (píxeles × " + fmt(m.areaPixelReal, 2) + " m² estimados con el factor de escala UTM central). Con el umbral " + ((R.referencia || par.metodo === "robusto") ? "k = " + fmt(par.k - 0.5, 2) + " y " + fmt(par.k + 0.5, 2) : "± 0.5 σ") + " el área (sin la unidad mínima de mapeo) iría de <b>" + fmt(Math.min(sens[0], sens[2]), 2) + "</b> a <b>" + fmt(Math.max(sens[0], sens[2]), 2) + " ha</b> (" + fmt(sens[1], 2) + " ha con el umbral elegido). Es la sensibilidad al umbral, no un intervalo de confianza: para eso usa la pestaña <a href='#' id='ir-exactitud'>Validar con una muestra</a>.</p>";
     if (R.referencia) {
       h += "<h3>Referencia estable independiente</h3><p>" + notaReferencia(R) + "</p><p class='aviso'>" + cautelaReferencia +
@@ -730,11 +737,12 @@
     h += "<p class='nota'>Δ " + par.indice.toUpperCase() + " (después − antes) en la zona: mediana " + fmt(d.estad.mediana, 3) + ", σ robusta (1.4826·MAD) " + fmt(d.estad.sigmaRobusta, 3) + ". Umbral usado: <b>" + fmt(d.umbral, 3) + "</b>" + (R.referencia ? " (mediana y σ de la referencia con k = " + fmt(par.k, 2) + ")" : par.metodo === "robusto" ? " (mediana − " + fmt(par.k, 2) + "·σ)" : par.metodo === "otsu" ? " (Otsu; separabilidad η = " + fmt(d.otsu.eta, 2) + (d.otsu.eta < 0.5 ? ", baja: el histograma no tiene dos grupos claros y Otsu no es fiable aquí" : "") + ")" : "") + ". Un píxel cuenta como cambio si además tenía vegetación antes (NDVI ≥ " + fmt(par.vegAntes, 2) + ") y después ya no (NDVI < " + fmt(par.vegDespues, 2) + ") o tiene agua nueva.</p>";
     if (R.loss) {
       var a0 = +R.periodos.a[1].slice(0, 4), a1 = +R.periodos.b[1].slice(0, 4);
-      var cmp = hansen.comparar(d.clase, R.loss, R.zona, a0, a1);
+      var cmp = hansen.comparar(d.clase, R.loss, R.zona, a0, a1, d.alterada);
       h += "<h3>Comparación con Hansen et al. (" + a0 + "–" + a1 + ")</h3><table class='tabla'><tbody>" +
         "<tr><td>Cambio en este mapa y pérdida en Hansen</td><td class='num'>" + fmt(haDe(cmp.ambos), 2) + " ha</td></tr>" +
         "<tr><td>Solo en este mapa</td><td class='num'>" + fmt(haDe(cmp.soloMapa), 2) + " ha</td></tr>" +
-        "<tr><td>Solo en Hansen</td><td class='num'>" + fmt(haDe(cmp.soloHansen), 2) + " ha</td></tr></tbody></table>" +
+        "<tr><td>Solo en Hansen</td><td class='num'>" + fmt(haDe(cmp.soloHansen), 2) + " ha</td></tr>" +
+        "<tr><td>De esas, bajaron y siguen verdes</td><td class='num'>" + fmt(haDe(cmp.hansenAlterada), 2) + " ha</td></tr></tbody></table>" +
         "<p class='nota'>Hansen mide pérdida de cobertura arbórea (árboles de más de 5 m) por año calendario con Landsat de 30 m; este mapa mide vegetación que pasa a suelo desnudo o agua entre los dos periodos. No miden lo mismo: Hansen no ve la minería en playas o islas de río sin bosque, cuenta talas que reverdecen antes del periodo después y puede incluir meses fuera de tus periodos. Sirve para ver dónde mirar, no como verdad de terreno.</p>";
     }
     h += "<h3>Pasadas revisadas</h3><table class='tabla'><thead><tr><th>Periodo</th><th>Fecha</th><th class='num'>Útil en la zona</th><th class='num'>Nube de Sen2Cor rescatada (CDI)</th></tr></thead><tbody>";
@@ -744,6 +752,7 @@
       });
     });
     h += "</tbody></table><p class='nota'>Prueba multitemporal: se descartaron " + fmt(R.comp.A.descartes, 0) + " observaciones del periodo antes y " + fmt(R.comp.B.descartes, 0) + " del después por bruma o nube no detectada.</p>";
+    if (R.corregidas.length) h += "<p class='nota'>" + Marco.esc(notaBrillo(R)) + "</p>";
     var av = R.avisos.slice();
     var minObs = Infinity; ["A", "B"].forEach(function (P) { if (R.comp[P].pasadasUsadas < minObs) minObs = R.comp[P].pasadasUsadas; });
     if (minObs < 2) av.push("Algún periodo tiene una sola pasada útil: sin la prueba multitemporal, la bruma no detectada puede dar falsos cambios. Usa varias pasadas por periodo.");
@@ -772,6 +781,7 @@
       ejemplo: !!est.ejemplo,
       pasadas_antes: usadas(R.comp.A).map(function (x) { return x.ids.join("+"); }),
       pasadas_despues: usadas(R.comp.B).map(function (x) { return x.ids.join("+"); }),
+      desplazamiento_corregido: R.corregidas.length ? R.corregidas : undefined,
       referencia: R.referencia || undefined,
       comparacion_umbrales: R.contraste ? R.contraste.map(function (fila) {
         return { metodo: fila.metodo, umbral: fila.umbral, ha: haDe(fila.pixeles) };
@@ -788,10 +798,11 @@
   $("x-csv").onclick = function () {
     var R = est.res, c = conteos(R.det.clase, R.m.mascara), md = metadatos(), filas = [["campo", "valor"], ["ejemplo", md.ejemplo]];
     for (var k = 1; k <= 4; k++) filas.push(["ha_" + cambio.CLASES[k].clave, haDe(c[k]).toFixed(3)]);
-    filas.push(["ha_total", haDe(c[1] + c[2] + c[3] + c[4]).toFixed(3)], ["ha_sin_datos", haDe(c[5]).toFixed(3)], ["parches", R.det.parches],
+    filas.push(["ha_total", haDe(c[1] + c[2] + c[3] + c[4]).toFixed(3)], ["ha_bajo_y_sigue_verde_no_suma", haDe(R.det.alteradaPx).toFixed(3)], ["ha_sin_datos", haDe(c[5]).toFixed(3)], ["parches", R.det.parches],
       ["umbral", R.det.umbral], ["mediana_delta", R.det.estad.mediana], ["sigma_robusta", R.det.estad.sigmaRobusta],
       ["ha_umbral_bajo", haDe(R.sens[0].pixeles).toFixed(3)], ["ha_umbral_alto", haDe(R.sens[2].pixeles).toFixed(3)],
       ["antes", md.antes], ["despues", md.despues], ["pasadas_antes", md.pasadas_antes.join(" ")], ["pasadas_despues", md.pasadas_despues.join(" ")], ["epsg", md.epsg], ["fuente", md.fuente]);
+    if (R.corregidas.length) filas.push(["desplazamiento_corregido", R.corregidas.join(" ")]);
     if (R.referencia) {
       Object.keys(R.referencia).forEach(function (k) { filas.push(["referencia_" + k, R.referencia[k]]); });
       md.comparacion_umbrales.forEach(function (fila) {
@@ -804,7 +815,7 @@
   };
   $("x-tif").onclick = function () {
     var R = est.res;
-    descargar(nombreBase() + "_clase.tif", new Blob([ex.geotiffClase(window.GeoTIFF, R.det.clase, R.m)], { type: "image/tiff" }));
+    descargar(nombreBase() + "_clase.tif", new Blob([ex.geotiffClase(window.GeoTIFF, R.det.clase, R.m, R.det.alterada)], { type: "image/tiff" }));
   };
   $("x-png").onclick = function () { descargar(nombreBase() + ".png", lamina(), "image/png"); };
 
@@ -843,6 +854,8 @@
     }
     x.fillStyle = "#b8b4ac"; x.fillRect(xl, yb + 38, 14, 14); x.fillStyle = "#1f2328";
     x.fillText("Sin datos en al menos un periodo o fuera de la zona", xl + 20, yb + 50);
+    x.fillStyle = "rgb(" + cambio.ALTERADA.color.join(",") + ")"; x.fillRect(xl + 460, yb + 38, 14, 14); x.fillStyle = "#1f2328";
+    x.fillText(cambio.ALTERADA.nombre + " (no suma): " + fmt(haDe(R.det.alteradaPx), 2) + " ha", xl + 480, yb + 50);
     x.fillStyle = "#5f6368"; x.font = "12px system-ui, sans-serif";
     x.fillText("Contiene datos modificados de Copernicus Sentinel " + R.periodos.a[0].slice(0, 4) + "–" + R.periodos.b[1].slice(0, 4) + " (L2A, Earth Search / AWS). Umbral Δ" + R.par.indice.toUpperCase() + " = " + R.det.umbral.toFixed(3) + (R.referencia ? " (referencia estable)" : "") + "; UMC " + R.par.umcHa + " ha. Hipótesis para verificar en el terreno.", pad, H - 16);
     var dataURL = c.toDataURL("image/png"), bin = atob(dataURL.split(",")[1]), arr = new Uint8Array(bin.length);
@@ -962,7 +975,7 @@
     else marca = history.state;
   });
   // Lo que usan las fichas y el informe.
-  window.CS.app = { estado: est, get mapa() { if (!mapa) crearMapa(); return mapa; }, abrirPanel: abrir, abrirReferencia: abrirReferencia, notaReferencia: notaReferencia, tablaReferencia: tablaReferencia, cautelaReferencia: cautelaReferencia, fijarZona: function (g) { fijarZona(g); }, AREA_MAX_KM2: AREA_MAX_KM2, parametros: leerParametros, conteos: conteos, haDe: haDe, avisoMayoria: avisoMayoria, redetectar: redetectar, ejemplo: function () { abrirEjemplo("yutzupino"); $("z-ejemplo").value = "yutzupino"; }, notaEjemplo: EJEMPLOS.yutzupino.nota,
+  window.CS.app = { estado: est, get mapa() { if (!mapa) crearMapa(); return mapa; }, abrirPanel: abrir, abrirReferencia: abrirReferencia, notaReferencia: notaReferencia, notaBrillo: notaBrillo, tablaReferencia: tablaReferencia, cautelaReferencia: cautelaReferencia, fijarZona: function (g) { fijarZona(g); }, AREA_MAX_KM2: AREA_MAX_KM2, parametros: leerParametros, conteos: conteos, haDe: haDe, avisoMayoria: avisoMayoria, redetectar: redetectar, ejemplo: function () { abrirEjemplo("yutzupino"); $("z-ejemplo").value = "yutzupino"; }, notaEjemplo: EJEMPLOS.yutzupino.nota,
     fechas: function (v) { var ids = ["a-desde", "a-hasta", "b-desde", "b-hasta"]; if (v) { ids.forEach(function (id, i) { if (v[i]) $(id).value = v[i]; }); cambioFechas(); } return ids.map(function (id) { return $(id).value; }); },
     poner: function (id, v) { $(id).value = v; $(id).dispatchEvent(new Event("change")); },
     buscar: function () { $("buscar").click(); }, comparar: function () { $("calcular").click(); }, cancelar: function () { $("cancelar").click(); }, usar: function (P, i) { var p = est.escenas[P][i]; p.usar = !p.usar; invalidar(false); pintarEscenas(); }, aMercator: aMercator, rgbaMalla: rgbaMalla, aviso: aviso };
