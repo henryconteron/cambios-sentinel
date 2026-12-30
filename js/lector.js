@@ -12,11 +12,26 @@
   var pool = null;        // pool de decodificación en segundo plano (opcional)
   var abiertos = {};      // url -> promesa de {tiff, imagen, info}
   var bytes = 0;          // bytes pedidos (aprox., para informar)
+  var esperas = [1000, 3000, 8000]; // ms antes de repetir una lectura que falló
 
   function configurar(geotiffModulo, opciones) {
     GT = geotiffModulo;
     opciones = opciones || {};
     if (opciones.pool) pool = opciones.pool;
+    if (opciones.esperas) esperas = opciones.esperas;
+  }
+
+  /* Una comparación son cientos de peticiones: un corte breve de la conexión no debe perder todo el cálculo.
+   * Repite la lectura desde cero (sin el archivo a medio abrir) hasta tres veces más. */
+  async function reintentar(url, tarea) {
+    for (var k = 0; ; k++) {
+      try { return await tarea(); }
+      catch (e) {
+        if (k >= esperas.length || /proyección/.test(e && e.message)) throw e;
+        delete abiertos[url];
+        await new Promise(function (r) { setTimeout(r, esperas[k]); });
+      }
+    }
   }
 
   function epsgDeImagen(img) {
@@ -46,7 +61,8 @@
 
   /* Lee un recurso en la malla `m`. Devuelve un arreglo tipado de tamaño m.w*m.h (mismo tipo que el
    * archivo) con `relleno` (0) fuera de la imagen. */
-  async function leerEnMalla(url, m, opciones) {
+  function leerEnMalla(url, m, opciones) { return reintentar(url, function () { return leerUnaVez(url, m, opciones); }); }
+  async function leerUnaVez(url, m, opciones) {
     opciones = opciones || {};
     var relleno = opciones.relleno != null ? opciones.relleno : 0;
     var a = await abrir(url);
@@ -134,5 +150,5 @@
 
   function bytesLeidos() { return bytes; }
 
-  return { configurar: configurar, abrir: abrir, olvidar: olvidar, leerEnMalla: leerEnMalla, leerPasada: leerPasada, SIN_DATO: SIN_DATO, bytesLeidos: bytesLeidos };
+  return { configurar: configurar, abrir: abrir, olvidar: olvidar, reintentar: reintentar, leerEnMalla: leerEnMalla, leerPasada: leerPasada, SIN_DATO: SIN_DATO, bytesLeidos: bytesLeidos };
 });

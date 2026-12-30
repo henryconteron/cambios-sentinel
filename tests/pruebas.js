@@ -299,6 +299,25 @@ pendientes.push((async () => {
   const r3 = await lector.leerEnMalla(url, m3);
   const ll = geo.aGeografico(32718, m3.x0 + 25, m3.y0 - 25), p = geo.aProyectado(32717, ll[0], ll[1]);
   bien(r3[2 * 5 + 2] === vals[Math.floor((oy - p[1]) / 20) * W + Math.floor((p[0] - ox) / 20)], "reproyección entre zonas UTM");
+
+  // Un servidor que corta conexiones: la lectura se repite y da lo mismo. Si no vuelve, el error sale.
+  let veces = 0, caido = false;
+  const srv = require("http").createServer((q, z) => {
+    veces++;
+    if (caido || veces === 1 || veces === 3 || veces === 5) return q.socket.destroy();
+    const g = /bytes=(\d+)-(\d+)/.exec(q.headers.range || ""), a = g ? +g[1] : 0, b = g ? Math.min(+g[2], buf.byteLength - 1) : buf.byteLength - 1;
+    z.writeHead(206, { "Content-Range": "bytes " + a + "-" + b + "/" + buf.byteLength, "Content-Length": b - a + 1 }); z.end(Buffer.from(buf).subarray(a, b + 1));
+  });
+  await new Promise(r => srv.listen(0, "127.0.0.1", r));
+  const local = "http://127.0.0.1:" + srv.address().port + "/x.tif";
+  lector.configurar(GT, { esperas: [5, 5, 5] }); lector.olvidar();
+  const r4 = await lector.leerEnMalla(local, m);
+  bien(veces > 3 && r4.every((x, i) => x === r[i]), "la lectura aguanta conexiones cortadas (" + veces + " peticiones)");
+  caido = true; lector.olvidar(); veces = 10;
+  const fallo = await lector.leerEnMalla(local, m).then(() => null, e => e);
+  bien(fallo && veces === 14, "tras tres repeticiones avisa del error (" + (veces - 10) + " intentos)");
+  lector.configurar(GT, { esperas: [1000, 3000, 8000] }); lector.olvidar();
+  srv.closeAllConnections(); srv.close();
 })());
 
 /* ------------------------------------------------------------ con red */

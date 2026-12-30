@@ -34,7 +34,7 @@ El corte robusto local presupone que predomina el terreno estable. Si predomina 
 ## Verificación
 
 ```
-node tests/pruebas.js          # 186 pruebas del núcleo, sin red
+node tests/pruebas.js          # 188 pruebas del núcleo, sin red
 node tests/referencia.cjs      # cambio mayoritario y referencia independiente, sin red
 node tests/pruebas.js --red    # + 4 con datos reales de AWS (necesita pngjs en NODE_PATH)
 npx http-server -p 8125 .      # y en otra terminal:
@@ -45,6 +45,7 @@ node tests/interfaz.js         # 18 pruebas de la página completa en Chrome sin
 - **Datos**: el desplazamiento de reflectancia se comprobó con los números digitales de tres versiones de la misma escena (tesela 17MRU, 13 oct 2021). En la colección `sentinel-2-l2a` de Earth Search, los ítems con `earthsearch:boa_offset_applied = true` ya traen restado el desplazamiento aunque sus metadatos digan −0.1; la Colección 1 no.
 - **Geometría**: malla, máscara, reproyección entre zonas UTM, factor de escala, lectura de ventanas, componentes conexos y paso a polígonos (área exacta, anillos simples y bien orientados) con casos sintéticos.
 - **Minería en Yutzupino (Napo)**: con el ejemplo de la página (sep–oct 2021 frente a abr–sep 2022) marca 60.3 ha en el frente minero (31.8 de suelo desnudo, 3.3 de agua, 25.2 de pérdida parcial; corrida en la página publicada el 20 de diciembre de 2026, puede variar un poco si Earth Search cambia su catálogo). MAAP #151 reportó 70 ha nuevas entre octubre de 2021 y enero de 2022 con imágenes Planet; no miden exactamente lo mismo (ver la metodología), pero la ubicación y el orden de magnitud coinciden.
+- **Minería en el río Punino, contra mapas ajenos**: en 149 km² marca 441 ha entre finales de 2022 y finales de 2023. Ve cambio en los 62 recuadros donde Amazon Mining Watch detecta minería nueva, y el 85 % de lo marcado lo confirma ese mapa o el de Hansen et al. De la pérdida que Hansen da para 2023 ve el 56 %: lo que ya reverdeció no sale. En 123 km² de selva sin cambios, con las mismas fechas, marca 0 ha.
 - **Exactitud con una muestra** (136 km² alrededor de Puerto Napo, 150 puntos revisados a ojo): exactitud del usuario del cambio 0.89 (credibilidad del 95 % de 0.78 a 0.96). La omisión no quedó acotada con esa muestra: el área corregida sale 207 ha (credibilidad del 95 % de 82 a 704) frente a 76.7 ha del mapa. Lo revisé con las mismas imágenes, así que no es una validación independiente.
 
 ## Límites

@@ -32,7 +32,7 @@
     var out = new Uint8Array(m.w * m.h);
     var lista = Object.keys(nombres);
     for (var t = 0; t < lista.length; t++) {
-      var a = await lector.abrir(url(lista[t]));
+      var dir = url(lista[t]), a = await lector.reintentar(dir, function () { return lector.abrir(dir); });
       var I = a.info;
       var lonlat = new Float64Array(2 * m.w * m.h), c0 = Infinity, c1 = -Infinity, f0 = Infinity, f1 = -Infinity;
       for (var ff = 0; ff < m.h; ff++) for (var cc = 0; cc < m.w; cc++) {
@@ -42,7 +42,10 @@
       }
       if (c1 < c0) continue;
       var vc0 = Math.floor(c0), vf0 = Math.floor(f0), vc1 = Math.min(I.w, Math.floor(c1) + 1), vf1 = Math.min(I.h, Math.floor(f1) + 1);
-      var datos = (await a.imagen.readRasters({ window: [vc0, vf0, vc1, vf1], samples: [0], interleave: false }))[0];
+      var ventana = [vc0, vf0, vc1, vf1];
+      var datos = await lector.reintentar(dir, async function () {
+        return (await (await lector.abrir(dir)).imagen.readRasters({ window: ventana, samples: [0], interleave: false }))[0];
+      });
       var vw = vc1 - vc0;
       for (var q = 0; q < m.w * m.h; q++) {
         var uu = Math.floor(lonlat[2 * q]) - vc0, vv = Math.floor(lonlat[2 * q + 1]) - vf0;

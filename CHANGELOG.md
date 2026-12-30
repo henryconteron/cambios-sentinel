@@ -2,6 +2,11 @@
 
 Lo más reciente va primero. En negrita, lo que puede cambiar un resultado anterior.
 
+## Sin publicar
+
+- Un corte breve de la conexión ya no pierde todo el cálculo: cada lectura que falla se repite hasta tres veces.
+- Primera comparación con mapas hechos por otros, en la minería del río Punino, y una prueba en selva sin cambios. Los resultados y lo que se le escapa están en Cómo se calcula. El cálculo no cambia.
+
 ## 2026-12-29
 
 - La página abre sin conexión después de la primera visita y se puede instalar en el celular o en el computador.
