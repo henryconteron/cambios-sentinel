@@ -2,7 +2,7 @@
 
 Lo más reciente va primero. En negrita, lo que puede cambiar un resultado anterior.
 
-## Sin publicar
+## 2026-12-30
 
 - **Algunas imágenes de marzo a octubre de 2022 se leían con el brillo mal.** El catálogo dice de ellas que falta restar un ajuste que ya viene restado, y la página lo restaba otra vez. Donde una de esas imágenes pesaba en la mediana, el NDVI salía demasiado alto y podía aparecer un cambio falso. Ahora la página lo mide en la vegetación de cada imagen y avisa cuáles corrigió. Una imagen que no se puede comprobar no se usa. El ejemplo de Yutzupino no tiene ninguna y no cambia.
 - Probado en otra zona, fincas cerca de Lago Agrio: ve como pérdida solo el 9 % de lo que Hansen da para 2023, y el 51 % contando «Bajó y sigue verde». La página avisa ahora cuando esa capa es mayor que la pérdida, porque ahí el total se queda corto.
